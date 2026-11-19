@@ -3335,11 +3335,24 @@ def _app_guard(request: Request) -> None:
         raise HTTPException(status_code=404)
 
 
+def _tv_screen() -> dict:
+    """จอหลักที่ต่ออยู่ตอนนี้: here = เปิดบนเครื่องนี้, device = ชื่ออุปกรณ์ที่จอส่งมา (เช่น iPad)"""
+    for c in list(room.clients):
+        if getattr(c, "_is_player", False):
+            return {"connected": True, "here": bool(getattr(c, "_tv_here", False)),
+                    "device": getattr(c, "_tv_dev", "") or ""}
+    return {"connected": False, "here": False, "device": ""}
+
+
 def _app_state() -> dict:
     url = base_url()
     cur = room.current
+    cfg = _studio_cfg()
+    # ลิงก์จอสำหรับ iPad ใช้ IP ในบ้านเสมอ: วิดีโอวิ่งตรงใน Wi-Fi ไม่อ้อมผ่าน Cloudflare (ลื่นกว่า ไม่กินเน็ตบ้าน)
     return {"serving": _app_serving, "playing": bool(cur), "title": (cur or {}).get("title") or "",
-            "remoteUrl": f"{url}/r", "tvUrl": f"{url}/tv/{_studio_cfg()['tv']}", "publicUrl": _studio_cfg()["publicUrl"]}
+            "remoteUrl": f"{url}/r", "tvUrl": f"{lan_url()}/tv/{cfg['tv']}",
+            "tvPublicUrl": f"{cfg['publicUrl']}/tv/{cfg['tv']}" if cfg["publicUrl"] else "",
+            "publicUrl": cfg["publicUrl"], "tv": _tv_screen()}
 
 
 @app.get("/api/app/state")
@@ -3720,6 +3733,28 @@ def qr_png():
     img.save(buf, format="PNG")
     buf.seek(0)
     return StreamingResponse(buf, media_type="image/png")
+
+
+@app.get("/tvqr.png")
+def tv_qr_png(request: Request):
+    """QR ลิงก์จอหลัก (มีรหัสลับ) ให้ iPad สแกนจากหน้าแอป — เฉพาะเครื่องที่รันเซิร์ฟเวอร์เท่านั้น"""
+    if not _is_local(request.client.host if request.client else None):
+        return JSONResponse({"error": "not found"}, 404)
+    img = qrcode.make(f"{lan_url()}/tv/{_studio_cfg()['tv']}")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/icon.png")
+def app_icon():
+    """ไอคอนตอนเพิ่มจอทีวีไปหน้าจอโฮมของ iPad (ใช้รูปเดียวกับแอป Mac)"""
+    from fastapi.responses import FileResponse
+    f = BASE / "desktop" / "assets" / "icon.png"
+    if not f.is_file():
+        return JSONResponse({"error": "no icon"}, 404)
+    return FileResponse(f, media_type="image/png")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -6702,6 +6737,9 @@ async def ws_endpoint(ws: WebSocket):
                             await _ws_send(other, json.dumps({"type": "evicted", "why": "replaced"}))
                             other._is_player = False
                     ws._is_player = True
+                    # ให้แอป Mac บอกได้ว่าจอหลักอยู่ที่ไหน (ชื่ออุปกรณ์มาจากหน้าจอเอง ตัดให้สั้นก่อนเก็บ)
+                    ws._tv_dev = " ".join(str(msg.get("dev") or "").split())[:24]
+                    ws._tv_here = _is_local(ws.client.host if ws.client else None)
                     # ยึดจอคืน/ต่อใหม่ -> ส่ง state ให้วาดใหม่ทันที ไม่ต้องรอ broadcast ครั้งถัดไป
                     await _ws_send(ws, json.dumps(room.state()))
                     continue

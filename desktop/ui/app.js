@@ -104,6 +104,20 @@ function renderChrome() {
   }
 }
 
+/* ===== จอหลักอยู่ที่ไหน / กันเครื่องหลับ ===== */
+function screenText() {
+  if (S.server !== 'on') return 'รอกดเปิดเซิร์ฟเวอร์';
+  const sc = S.screen || {};
+  if (!sc.connected) return S.tv.open ? 'กำลังเปิดบนเครื่องนี้…' : 'ยังไม่มีจอ เปิดลิงก์บน iPad ได้เลย';
+  return sc.here ? 'เปิดอยู่บนเครื่องนี้' : `เปิดอยู่บน ${sc.device || 'อุปกรณ์อื่น'}`;
+}
+function sleepText() {
+  if (!S.sleepBlocked) return 'ปิดอยู่';
+  return S.sleepKind === 'display' ? 'เปิดอยู่ จอ Mac ติดตลอด' : 'เปิดอยู่ จอ Mac ดับได้ เครื่องไม่หลับ';
+}
+const sw = (id, label, on, dis = false) => `<label class="switch"><input id="${id}" type="checkbox" aria-label="${esc(label)}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><i></i></label>`;
+const tvQr = () => (S.ready && S.urls.tvUrl ? `<img src="${esc(S.base)}/tvqr.png?v=${encodeURIComponent(S.urls.tvUrl)}" alt="QR ลิงก์จอทีวีสำหรับ iPad">` : '');
+
 /* ===== หน้าแรก ===== */
 const displayOptions = () => [['auto', 'อัตโนมัติ (จอนอกก่อน)'], ...S.displays.map((d) => [d.id, `${d.label} · ${d.size}${d.internal ? ' · MacBook' : ''}`])];
 const displaySelect = (id) => `<select id="${id}" style="width:100%;margin-top:4px">${displayOptions().map(([v, t]) => `<option value="${esc(v)}" ${v === S.displayId ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
@@ -118,7 +132,7 @@ function homeHtml() {
   const hero = blocked() ? ['ยังเริ่มระบบไม่ได้', 'แก้ตามข้อความด้านบน แล้วลองอีกครั้ง'] : {
     boot: ['กำลังเตรียมระบบ', 'อีกสักครู่ก็แก้เนื้อและตั้งค่าได้'],
     off: ['พร้อมตั้งค่า แต่แขกยังเข้าไม่ได้', 'แก้เนื้อและตั้งค่าได้เลย กดเปิดเซิร์ฟเวอร์เมื่อพร้อมร้อง'],
-    starting: ['กำลังเปิดเซิร์ฟเวอร์', 'อีกครู่จอทีวีจะเปิดเต็มจอโดยอัตโนมัติ'],
+    starting: ['กำลังเปิดเซิร์ฟเวอร์', S.prefs.tvAuto ? 'อีกครู่จอทีวีจะเปิดเต็มจอโดยอัตโนมัติ' : 'อีกครู่เปิดจอทีวีบน iPad ได้เลย'],
     on: ['พร้อมร้องแล้ว', 'แขกสแกน QR สั่งเพลงได้เลย'],
     stopping: ['กำลังปิดเซิร์ฟเวอร์', 'จอทีวีและการเชื่อมต่อของแขกกำลังถูกปิด'],
     restarting: ['เซิร์ฟเวอร์กำลังกลับมา', 'แอปกำลังเปิดใหม่ให้อัตโนมัติ'],
@@ -132,10 +146,10 @@ function homeHtml() {
       ${cap(S.ready, 'Studio', S.ready ? 'เปลี่ยนแหล่งเนื้อและแก้เนื้อ' : 'รอระบบพร้อม')}
       ${cap(S.ready, 'ตั้งค่า', S.ready ? 'ปรับได้ทุกค่า' : 'รอระบบพร้อม')}
       ${cap(on, 'รีโมทในแอป', on ? 'สั่งเพลงได้' : 'รอกดเปิดเซิร์ฟเวอร์')}
-      ${cap(on, 'จอทีวี', S.tv.open ? 'เปิดอยู่' : on ? 'ปิดอยู่' : 'รอกดเปิดเซิร์ฟเวอร์')}
+      ${cap(on && S.screen?.connected, 'จอทีวี', screenText())}
       ${cap(on, 'มือถือแขก', on ? 'เข้าได้ทาง QR' : 'ยังเข้าไม่ได้')}
       ${cap(on, 'งานอัตโนมัติ', on ? 'แยกเสียงและหาเนื้อตามคิว' : 'หยุดรอ เครื่องไม่ร้อน')}
-      ${cap(S.sleepBlocked, 'กันเครื่องหลับ', S.sleepBlocked ? 'เปิดอยู่' : 'ปิดอยู่')}
+      ${cap(S.sleepBlocked, 'กันเครื่องหลับ', sleepText())}
     </div></section>
     <div class="stack">
       <section class="card"><h2>ให้แขกเข้าใช้</h2>
@@ -145,8 +159,10 @@ function homeHtml() {
           <label class="switch"><input id="tunnel" type="checkbox" aria-label="ลิงก์นอกบ้าน" ${S.tunnel ? 'checked' : ''} ${S.tunnelBusy ? 'disabled' : ''}><i></i></label></div>
       </section>
       <section class="card"><h2>จอทีวี</h2>
-        <label class="muted small" for="disp">แสดงบนจอ</label>${displaySelect('disp')}
-        <p class="muted small" style="margin-top:7px">จะเปิดบน: ${esc(target ? target.label : '-')} แบบเต็มจอ</p>
+        <p style="margin-bottom:10px"><span class="dot ${on && S.screen?.connected ? 'ok' : ''}" style="display:inline-block;margin-right:7px"></span>${esc(screenText())}</p>
+        <div class="split" style="margin-top:0;padding-top:0;border-top:0"><div><b>เปิดจอบนเครื่องนี้อัตโนมัติ</b><div class="muted small">${S.prefs.tvAuto ? 'เปิดเต็มจอทุกครั้งที่กดเปิดเซิร์ฟเวอร์' : 'ปิดอยู่ ใช้ iPad หรือทีวีเป็นจอ (ดูแท็บจอทีวี)'}</div></div>${sw('tvauto', 'เปิดจอบนเครื่องนี้อัตโนมัติ', S.prefs.tvAuto)}</div>
+        ${S.prefs.tvAuto || S.tv.open ? `<label class="muted small" for="disp" style="display:block;margin-top:12px">แสดงบนจอ</label>${displaySelect('disp')}
+        <p class="muted small" style="margin-top:7px">จะเปิดบน: ${esc(target ? target.label : '-')} แบบเต็มจอ</p>` : ''}
       </section>
     </div>
   </div>`;
@@ -155,7 +171,8 @@ function bindHome() {
   powerProps($('#heropower'));
   $('#heropower').onclick = onPower;
   $('#tunnel').onchange = (e) => act('tunnel:set', e.target.checked);
-  $('#disp').onchange = (e) => act('tv:display', e.target.value);
+  $('#tvauto').onchange = (e) => act('pref:tvAuto', e.target.checked);
+  if ($('#disp')) $('#disp').onchange = (e) => act('tv:display', e.target.value);
 }
 
 /* ===== ล็อก / รอระบบ ===== */
@@ -178,11 +195,22 @@ function tvHtml() {
       <label class="muted small" for="tvdisp">แสดงบนจอ</label>${displaySelect('tvdisp')}
       <div class="btns">${S.tv.open ? `<button class="btn" id="tvshow">ไปที่จอทีวี</button><button class="btn" id="tvclose">ปิดจอทีวี</button>` : '<button class="btn primary" id="tvopen">เปิดจอทีวี</button>'}</div>
       <p class="muted small" style="margin-top:10px">บน MacBook จอเดียว ปัดสามนิ้วหรือกด ⌘1 เพื่อกลับมาแอป เพลงยังเล่นต่อ กด Esc ออกจากเต็มจอ</p>
+      ${!S.tv.open && S.screen?.connected && !S.screen.here ? `<p class="muted small" style="margin-top:6px">ตอนนี้ ${esc(S.screen.device || 'อุปกรณ์อื่น')} เป็นจอหลักอยู่ ถ้าเปิดจอบนเครื่องนี้ จอนั้นจะหลุด</p>` : ''}
     </section>
     <section class="card"><h2>ใช้ iPad หรือทีวีเป็นจอ</h2>
-      <p class="link">${esc(S.urls.tvUrl || '-')}</p>
-      <p class="muted small" style="margin-top:6px">เปิดลิงก์นี้บนอุปกรณ์ในบ้าน จอที่เปิดล่าสุดจะเป็นจอหลัก และจอเดิมจะหลุด</p>
-      <div class="warn" style="margin-top:12px">การกดเปิดเซิร์ฟเวอร์จะเปิดจอในแอปอัตโนมัติ และแทนที่ iPad ที่เป็นจอหลักอยู่ เปิดลิงก์บน iPad อีกครั้งเพื่อยึดจอกลับ</div>
+      <p style="margin-bottom:10px"><span class="dot ${S.screen?.connected && !S.screen.here ? 'ok' : ''}" style="display:inline-block;margin-right:7px"></span>${esc(screenText())}</p>
+      <div class="qrbox"><div class="qr">${tvQr()}</div>
+        <div><div class="link">${esc(S.urls.tvUrl || '-')}</div><div class="muted small">สแกนด้วยกล้อง iPad (ต่อ Wi-Fi เดียวกับเครื่องนี้)</div></div></div>
+      <ol class="muted small" style="margin:12px 0 0 18px;line-height:1.7">
+        <li>เปิดลิงก์ใน Safari แล้วกด แชร์ → เพิ่มไปยังหน้าจอโฮม</li>
+        <li>ครั้งต่อไปกดไอคอน "จอคาราโอเกะ" ได้เลย เปิดเต็มจอ ไม่มีแถบ Safari</li>
+        <li>แตะจอ 1 ครั้งเพื่อเปิดเสียง ต่อลำโพงหรือทีวีด้วยสาย HDMI หรือ AirPlay</li>
+      </ol>
+      ${S.urls.tvPublicUrl ? `<p class="muted small" style="margin-top:10px">นอกบ้าน: <span class="path" style="user-select:text">${esc(S.urls.tvPublicUrl)}</span> (ภาพผ่านเน็ต อาจกระตุก)</p>` : ''}
+      <div class="warn" style="margin-top:12px">${S.prefs.tvAuto
+        ? 'ตอนนี้กดเปิดเซิร์ฟเวอร์แล้วจอบนเครื่องนี้จะเปิดเองและแย่งจอจาก iPad ถ้าใช้ iPad เป็นหลัก ปิดสวิตช์ "เปิดจอบนเครื่องนี้อัตโนมัติ" ที่หน้าแรก'
+        : 'จอที่เปิดล่าสุดจะเป็นจอหลัก ถ้ากดเปิดจอบนเครื่องนี้ iPad จะหลุด แตะจอ iPad เพื่อยึดกลับได้'}</div>
+      <p class="muted small" style="margin-top:10px">ลิงก์นี้มีรหัสลับ ใครมีลิงก์ก็เป็นจอหลักได้ อย่าส่งให้แขก แขกใช้ QR สั่งเพลงที่หน้าแรก</p>
     </section>
   </div>`;
 }
@@ -214,8 +242,10 @@ function settingsBody() {
     <div class="field"><div class="lbl">พอร์ตเซิร์ฟเวอร์</div><div class="ctl"><b>${S.port}</b></div></div>
     <div class="field"><div class="lbl">โฟลเดอร์โปรเจกต์<small>เพลง เนื้อ และค่าต่าง ๆ อยู่ที่นี่</small></div><div class="ctl"><span class="muted small path">${esc(S.project)}</span><button class="btn" id="project">เปลี่ยน</button></div></div></section>
     <section class="card"><h2>พฤติกรรมของแอป</h2>
-      <div class="field"><div class="lbl">เปิดจอทีวีเมื่อเปิดเซิร์ฟเวอร์</div><div class="ctl"><b>อัตโนมัติ เต็มจอ</b></div></div>
-      <div class="field"><div class="lbl">กันเครื่องหลับ</div><div class="ctl"><b>เฉพาะตอนเซิร์ฟเวอร์เปิด</b></div></div>
+      <div class="field"><div class="lbl"><label for="tvauto2">เปิดจอทีวีบนเครื่องนี้เมื่อเปิดเซิร์ฟเวอร์</label><small>ปิดเมื่อใช้ iPad หรือทีวีเป็นจอ เครื่องนี้จะเป็นเซิร์ฟเวอร์อย่างเดียว</small></div><div class="ctl">${sw('tvauto2', 'เปิดจอทีวีบนเครื่องนี้', S.prefs.tvAuto)}</div></div>
+      <div class="field"><div class="lbl"><label for="autoserve">เปิดเซิร์ฟเวอร์ทันทีที่เปิดแอป</label><small>ไม่ต้องกดเปิดเอง เหมาะกับ Mac ที่เปิดทิ้งไว้เป็นเซิร์ฟเวอร์</small></div><div class="ctl">${sw('autoserve', 'เปิดเซิร์ฟเวอร์ทันทีที่เปิดแอป', S.prefs.autoServe)}</div></div>
+      <div class="field ${S.prefs.canLoginItem ? '' : 'off'}"><div class="lbl"><label for="loginitem">เปิดแอปเองเมื่อเข้าสู่ระบบ Mac</label><small>${S.prefs.canLoginItem ? 'รีสตาร์ทเครื่องหรือไฟดับแล้วแอปกลับมาเอง ใช้คู่กับสวิตช์ด้านบน' : 'ใช้ได้เฉพาะแอปที่ติดตั้งแล้ว'}</small></div><div class="ctl">${sw('loginitem', 'เปิดแอปเองเมื่อเข้าสู่ระบบ Mac', S.prefs.loginItem, !S.prefs.canLoginItem)}</div></div>
+      <div class="field"><div class="lbl">กันเครื่องหลับ<small>เฉพาะตอนเซิร์ฟเวอร์เปิด · มีจอทีวีบนเครื่องนี้ = จอ Mac ติดตลอด · ไม่มี = จอดับได้แต่เครื่องไม่หลับ · พับฝา MacBook แล้วเครื่องจะหลับ ให้เปิดฝาทิ้งไว้</small></div><div class="ctl"><b>${esc(sleepText())}</b></div></div>
       <div class="field"><div class="lbl">เมื่อเซิร์ฟเวอร์ล่ม</div><div class="ctl"><b>เปิดใหม่เองไม่เกิน 2 ครั้ง</b></div></div>
       <div class="field"><div class="lbl">บันทึกเซิร์ฟเวอร์</div><div class="ctl"><button class="btn" id="showlog2">ดูบันทึก</button></div></div></section>`;
   if (ui.setSection === 'network') return `<section class="card"><h2>การเข้าถึง</h2>
@@ -246,6 +276,10 @@ function bindSettings() {
   }
   const t = $('#tunnel2');
   if (t) t.onchange = () => act('tunnel:set', t.checked);
+  for (const [id, name] of [['tvauto2', 'pref:tvAuto'], ['autoserve', 'pref:autoServe'], ['loginitem', 'pref:loginItem']]) {
+    const el = $(`#${id}`);
+    if (el) el.onchange = () => act(name, el.checked).then(() => toast('บันทึกแล้ว')).catch(() => toast('บันทึกไม่ได้ ลองอีกครั้ง'));
+  }
   if ($('#project')) {
     $('#project').onclick = () => act('project:choose');
     $('#showlog2').onclick = () => act('log:show');
@@ -272,12 +306,12 @@ function bindSettings() {
 
 /* ===== วาดหน้า ===== */
 const PAGE_KEYS = {
-  home: () => [S.server, S.ready, S.tunnel, S.tunnelBusy, S.displayId, S.displays, S.targetDisplayId, S.tv, S.urls, S.sleepBlocked, blocked()],
+  home: () => [S.server, S.ready, S.tunnel, S.tunnelBusy, S.displayId, S.displays, S.targetDisplayId, S.tv, S.urls, S.sleepBlocked, S.sleepKind, S.prefs, S.screen, blocked()],
   studio: () => [S.ready, blocked()],
   now: () => [S.ready, blocked()],
   remote: () => [S.server, S.ready, blocked()],
-  tv: () => [S.server, S.tv, S.displayId, S.displays, S.urls],
-  settings: () => (ui.setSection === 'system' ? [S.ready, S.project] : [S.tunnel, S.tunnelBusy, S.urls, S.ready, blocked(), ui.setSection]),
+  tv: () => [S.server, S.tv, S.displayId, S.displays, S.urls, S.prefs, S.screen],
+  settings: () => (ui.setSection === 'system' ? [S.ready, S.project, S.prefs, S.sleepKind, S.sleepBlocked] : [S.tunnel, S.tunnelBusy, S.urls, S.ready, blocked(), ui.setSection]),
 };
 function renderPage(force = false) {
   const key = JSON.stringify([ui.tab, PAGE_KEYS[ui.tab]()]);

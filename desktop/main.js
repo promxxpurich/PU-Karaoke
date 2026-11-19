@@ -39,7 +39,8 @@ const state = {
   tunnel: false,
   tunnelBusy: false,
   displayId: 'auto',
-  urls: { remoteUrl: '', tvUrl: '', publicUrl: '' },
+  urls: { remoteUrl: '', tvUrl: '', tvPublicUrl: '', publicUrl: '' },
+  screen: { connected: false, here: false, device: '' },   // จอหลักที่ต่ออยู่ (เครื่องนี้ / iPad / ไม่มี)
   notice: null,           // { kind: info|ok|bad, title, text, log?: bool }
 };
 
@@ -47,7 +48,8 @@ let mainWin = null;
 let tvWin = null;
 let py = null;            // { proc, stopping, startedAt }
 let wantServing = false;
-let sleepBlock = null;
+let sleepBlock = null;    // { id, kind } kind = display (จอ Mac ติดตลอด) | system (จอดับได้ เครื่องไม่หลับ)
+let screenTimer = null;
 let quitting = false;
 let askingQuit = false;
 const logLines = [];
@@ -62,6 +64,11 @@ function writeConfig(patch) {
 }
 // ลิงก์นอกบ้านเปิดพร้อมเซิร์ฟเวอร์เป็นค่าเริ่มต้น ปิดสวิตช์แล้วแอปจำไว้
 const tunnelPref = () => readConfig().tunnel ?? true;
+// เปิดจอทีวีบนเครื่องนี้ตอนกดเปิดเซิร์ฟเวอร์ (เดิมเปิดเสมอ) ปิดได้เมื่อใช้ iPad หรือทีวีเป็นจอ
+const tvAutoPref = () => readConfig().tvAuto ?? true;
+// เปิดเซิร์ฟเวอร์เองทันทีที่เปิดแอป สำหรับ Mac ที่เปิดทิ้งไว้เป็นเซิร์ฟเวอร์
+const autoServePref = () => readConfig().autoServe ?? false;
+const loginItemOn = () => app.isPackaged && app.getLoginItemSettings().openAtLogin;
 const logPath = () => path.join(app.getPath('logs'), 'server.log');
 const pythonPath = () => ENV.KARA_APP_PYTHON || path.join(state.project, '.venv', 'bin', 'python');
 const studioFile = () => path.join(state.project, '.studio.json');
@@ -90,6 +97,8 @@ function snapshot() {
   return {
     ...state, base: BASE, port: PORT, displays: displays(), targetDisplayId: String(targetDisplay().id),
     tv: { open: !!tvWin, fullscreen: !!tvWin && tvWin.isFullScreen() }, sleepBlocked: sleepBlock !== null,
+    sleepKind: sleepBlock?.kind ?? null,
+    prefs: { tvAuto: tvAutoPref(), autoServe: autoServePref(), loginItem: loginItemOn(), canLoginItem: app.isPackaged },
   };
 }
 function broadcast() {
@@ -123,7 +132,8 @@ async function appApi(pathname, method = 'GET') {
 async function refreshUrls() {
   try {
     const s = await appApi('/api/app/state');
-    state.urls = { remoteUrl: s.remoteUrl, tvUrl: s.tvUrl, publicUrl: s.publicUrl };
+    state.urls = { remoteUrl: s.remoteUrl, tvUrl: s.tvUrl, tvPublicUrl: s.tvPublicUrl || '', publicUrl: s.publicUrl };
+    state.screen = s.tv || { connected: false, here: false, device: '' };
     return s;
   } catch { return null; }
 }
@@ -265,6 +275,7 @@ async function boot() {
   if (await bringUp()) {
     state.server = 'off';
     broadcast();
+    if (autoServePref()) startServer();   // Mac ที่เปิดทิ้งไว้เป็นเซิร์ฟเวอร์: ไม่ต้องกดเอง
   }
 }
 
@@ -293,17 +304,34 @@ function onCrash(me) {
   }
   state.server = 'crashed';
   wantServing = false;
-  setSleepBlock(false);
+  watchScreen(false);
   closeTv();
+  setSleepBlock(false);
   stopTunnel();
   notify('bad', 'เซิร์ฟเวอร์ล่มซ้ำ แอปหยุดเปิดใหม่แล้ว', `ลองเปิดอัตโนมัติครบ ${MAX_AUTO_RESTART} ครั้ง กันเครื่องร้อนจากการเปิดวนซ้ำ`, { log: true });
   broadcast();
 }
 
 /* ===== เปิด / ปิดเซิร์ฟเวอร์ ===== */
+// มีจอทีวีบนเครื่องนี้ = จอ Mac ต้องติดตลอด · ไม่มี (ใช้ iPad เป็นจอ) = ปล่อยจอ Mac ดับ แต่เครื่องไม่หลับ เย็นกว่าและประหยัดไฟ
+// หมายเหตุ: พับฝา MacBook แล้วเครื่องหลับเสมอ (ยกเว้นต่อจอนอก+สายชาร์จ) แอปกันไม่ได้
 function setSleepBlock(on) {
-  if (on && sleepBlock === null) sleepBlock = powerSaveBlocker.start('prevent-display-sleep');
-  if (!on && sleepBlock !== null) { powerSaveBlocker.stop(sleepBlock); sleepBlock = null; }
+  const kind = on ? (tvWin ? 'display' : 'system') : null;
+  if (sleepBlock?.kind === kind) return;
+  if (sleepBlock) { powerSaveBlocker.stop(sleepBlock.id); sleepBlock = null; }
+  if (kind) sleepBlock = { kind, id: powerSaveBlocker.start(kind === 'display' ? 'prevent-display-sleep' : 'prevent-app-suspension') };
+}
+const syncSleep = () => setSleepBlock(state.server === 'on');
+// ดูว่าจอหลักต่ออยู่ที่ไหนทุก 3 วิระหว่างเปิดเซิร์ฟเวอร์ (คุยกับ Python ในเครื่อง เบามาก) วาดใหม่เฉพาะตอนเปลี่ยน
+function watchScreen(on) {
+  clearInterval(screenTimer);
+  screenTimer = null;
+  if (!on) { state.screen = { connected: false, here: false, device: '' }; return; }
+  screenTimer = setInterval(async () => {
+    const before = JSON.stringify([state.screen, state.urls]);
+    await refreshUrls();
+    if (JSON.stringify([state.screen, state.urls]) !== before) broadcast();
+  }, 3000);
 }
 async function startServer() {
   if (!['off', 'crashed'].includes(state.server)) return;
@@ -336,8 +364,9 @@ async function startServer() {
     return;
   }
   state.server = 'on';
-  setSleepBlock(true);
-  openTv();                     // เจ้าของเลือก: เปิดจอทีวีอัตโนมัติทุกครั้ง
+  if (tvAutoPref()) openTv();   // ค่าเริ่มต้นเปิดจอทีวีอัตโนมัติ ปิดสวิตช์ได้เมื่อใช้ iPad เป็นจอ
+  syncSleep();
+  watchScreen(true);
   if (state.tunnel) startTunnel();
   broadcast();
 }
@@ -355,8 +384,9 @@ async function stopServer() {
   state.server = 'stopping';
   wantServing = false;
   state.notice = null;
-  setSleepBlock(false);
+  watchScreen(false);
   closeTv();
+  setSleepBlock(false);
   broadcast();
   await stopTunnel();
   state.tunnel = tunnelPref();
@@ -412,7 +442,8 @@ function openTv() {
   });
   tvWin.once('ready-to-show', () => tvWin?.setFullScreen(true));
   for (const ev of ['enter-full-screen', 'leave-full-screen']) tvWin.on(ev, broadcast);
-  tvWin.on('closed', () => { tvWin = null; broadcast(); });
+  tvWin.on('closed', () => { tvWin = null; syncSleep(); broadcast(); });
+  syncSleep();
 }
 function closeTv() {
   if (tvWin) tvWin.close();
@@ -484,8 +515,9 @@ async function requestQuit() {
     if (r !== 0) return;
   }
   quitting = true;
-  setSleepBlock(false);
+  watchScreen(false);
   closeTv();
+  setSleepBlock(false);
   if (state.tunnel) await stopTunnel();
   await stopPython();
   app.quit();
@@ -506,6 +538,10 @@ const ACTIONS = {
     if (state.server !== 'on') return;
     if (on) startTunnel(); else await stopTunnel();
   },
+  'pref:tvAuto': (on) => writeConfig({ tvAuto: !!on }),
+  'pref:autoServe': (on) => writeConfig({ autoServe: !!on }),
+  // เปิดแอปเองตอนเข้าสู่ระบบ Mac: ใช้ได้เฉพาะแอปที่สร้างแล้ว (npm start จะไปลงทะเบียน Electron แทน)
+  'pref:loginItem': (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!on }); },
   'notice:clear': () => { state.notice = null; },
   'log:show': showLog,
   'project:choose': chooseProject,

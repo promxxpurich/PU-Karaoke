@@ -136,8 +136,10 @@ async function mainRun() {
   await m.ev(`document.querySelector('[data-tab=settings]').click()`);
   const tvset = await pageOf((u) => u.includes(`:${PORT}/tvset`));
   check('หน้าตั้งค่าจอทีวีโหลดในแอป', !!tvset && await until(() => tvset.ev(`!!document.querySelector('#f-lyrScale')`), 15000));
-  check('ค่าจอทีวีครบ 31 ค่า', await tvset.ev('TV_FIELDS.length') === 31);
   const schema = JSON.parse((await req('/api/studio/tv')).body);
+  // นับจาก TV_SCHEMA จริง ไม่ฝังตัวเลข (เพิ่มค่าใหม่แล้วไม่ต้องตามแก้)
+  const nTv = Object.keys(schema.default).filter((k) => k !== 'logoUrl').length;
+  check(`ค่าจอทีวีครบ ${nTv} ค่า`, await tvset.ev('TV_FIELDS.length') === nTv);
   check('ชื่อและค่าเริ่มต้นตรงกับ TV_SCHEMA จริง', await tvset.ev(`JSON.stringify(TV_FIELDS.map(f=>[f.key,f.def]).sort())`) === JSON.stringify(Object.entries(schema.default).filter(([k]) => k !== 'logoUrl').sort()),
     '');
   await tvset.ev(`(()=>{const e=document.querySelector('#f-lyrScale');e.value=140;e.dispatchEvent(new Event('input'))})()`);
@@ -199,6 +201,8 @@ async function mainRun() {
   await shot(tv, '07-tv-playing');
   await shot(m, '08-home-on');
   check('จอทีวีไม่มี error', tv.errors.length === 0, tv.errors.join(' | ').slice(0, 300));
+  check('มีจอบนเครื่องนี้: กันหลับแบบจอติดตลอด', (await S()).sleepKind === 'display');
+  check('แอปเห็นว่าจอหลักอยู่บนเครื่องนี้', await until(async () => { const x = (await S()).screen; return x.connected && x.here; }, 6000));
 
   // ปิดตอนมีเพลง
   await m.ev(`document.querySelector('#power').click()`); await sleep(1500);
@@ -281,6 +285,51 @@ PY
   await quitApp(proc, true);
 }
 
+// Mac เป็นเซิร์ฟเวอร์อย่างเดียว: ไม่เปิดจอบนเครื่องนี้ เปิดเซิร์ฟเวอร์เองตอนเปิดแอป iPad มาเป็นจอ
+async function headlessRun() {
+  fs.writeFileSync(path.join(TMP, 'fake-cf.sh'), `#!/bin/bash\nexit 0\n`, { mode: 0o755 });
+  fs.mkdirSync(path.join(TMP, 'profile'), { recursive: true });
+  const cfgFile = path.join(TMP, 'profile', 'app-config.json');
+  const keep = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8')) : {};
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...keep, tunnel: false, tvAuto: false, autoServe: true }));
+  const proc = launch(appEnv({ KARA_APP_TEST_ANSWERS: '0,0,0' }));
+  const m = await pageOf((u) => u.endsWith('ui/index.html'));
+  const S = () => m.ev('S');
+  check('เซิร์ฟเวอร์อย่างเดียว: เปิดเองโดยไม่ต้องกด', await until(async () => (await S())?.server === 'on', 90000));
+  let s = await S();
+  check('เซิร์ฟเวอร์อย่างเดียว: ไม่เปิดจอบนเครื่องนี้', !s.tv.open);
+  check('เซิร์ฟเวอร์อย่างเดียว: กันหลับแบบจอ Mac ดับได้', s.sleepBlocked && s.sleepKind === 'system');
+  check('เซิร์ฟเวอร์อย่างเดียว: ยังไม่มีจอ', !s.screen.connected && await m.ev(`document.body.innerText.includes('ยังไม่มีจอ')`));
+  check('ลิงก์จอ iPad ใช้ IP ในบ้าน', /^http:\/\/[\d.]+:\d+\/tv\//.test(s.urls.tvUrl) || s.urls.tvUrl.includes('localhost'), s.urls.tvUrl);
+  const key = JSON.parse(fs.readFileSync(path.join(ROOT, '.studio.json'), 'utf8')).tv;
+  const pad = new WebSocket(`ws://localhost:${PORT}/ws`);
+  await new Promise((r) => { pad.onopen = r; });
+  pad.send(JSON.stringify({ action: 'hello', role: 'player', id: 'pad1', tv: key, dev: 'iPad' }));
+  check('iPad ต่อแล้ว แอปเห็นภายใน 5 วิ', await until(async () => (await S()).screen.device === 'iPad', 6000));
+  // เครื่องทดสอบต่อจากเครื่องนี้เอง เซิร์ฟเวอร์จึงตอบ here=true ถูกแล้ว · ข้อความกรณี iPad จริงเช็กจากฟังก์ชันตรง ๆ
+  check('หน้าแรกบอกว่าจออยู่บนเครื่องนี้', await until(() => m.ev(`document.body.innerText.includes('เปิดอยู่บนเครื่องนี้')`), 3000));
+  check('ข้อความเมื่อ iPad เป็นจอ', await m.ev(`(()=>{const o=S.screen;S.screen={connected:true,here:false,device:'iPad'};const t=screenText();S.screen=o;return t})()`) === 'เปิดอยู่บน iPad');
+  await shot(m, '30-home-headless');
+  await m.ev(`document.querySelector('[data-tab=tv]').click()`);
+  check('แท็บจอทีวี: QR ลิงก์ iPad โหลดได้', await until(() => m.ev(`(()=>{const i=document.querySelector('img[src*="tvqr.png"]');return !!i&&i.complete&&i.naturalWidth>0})()`), 5000));
+  await shot(m, '31-tv-tab-ipad');
+  await m.ev(`document.querySelector('#tvopen').click()`);
+  check('เปิดจอบนเครื่องนี้เอง: กันหลับเปลี่ยนเป็นจอติดตลอด', await until(async () => { const x = await S(); return x.tv.open && x.sleepKind === 'display'; }, 5000));
+  await m.ev(`document.querySelector('#tvclose').click()`);
+  check('ปิดจอบนเครื่องนี้: กลับเป็นจอ Mac ดับได้', await until(async () => { const x = await S(); return !x.tv.open && x.sleepKind === 'system'; }, 5000));
+  pad.close();
+  await m.ev(`document.querySelector('[data-tab=settings]').click()`); await sleep(150);
+  await m.ev(`document.querySelector('[data-sec=system]').click()`); await sleep(150);
+  check('ตั้งค่า: สวิตช์จอบนเครื่องนี้ปิดอยู่ตามค่าที่จำ', await m.ev(`!document.querySelector('#tvauto2').checked`));
+  check('ตั้งค่า: สวิตช์เปิดแอปตอนเข้าเครื่องกดไม่ได้ (ยังไม่ได้สร้างแอป)', await m.ev(`document.querySelector('#loginitem').disabled`));
+  await m.ev(`(()=>{const e=document.querySelector('#tvauto2');e.click();})()`);
+  check('ตั้งค่า: เปิดสวิตช์แล้วแอปจำ', await until(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).tvAuto === true, 3000));
+  await shot(m, '32-settings-system');
+  check('เซิร์ฟเวอร์อย่างเดียว: ไม่มี error', m.errors.length === 0, m.errors.join(' | ').slice(0, 200));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), autoServe: false, tvAuto: true }));
+  await quitApp(proc, true);
+}
+
 async function foreignRun() {
   const blocker = http.createServer((_q, r) => r.end('x')).listen(PORT);
   await new Promise((r) => { blocker.on('listening', r); });
@@ -334,6 +383,7 @@ try {
   const which = process.env.TEST_ONLY;
   if (!which || which === 'main') await mainRun();
   if (!which || which === 'tunnel') await tunnelRun();
+  if (!which || which === 'headless') await headlessRun();
   if (!which || which === 'foreign') await foreignRun();
   if (!which || which === 'oldcode') await oldCodeRun();
   if (!which || which === 'old') await oldServerRun();

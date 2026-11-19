@@ -889,6 +889,15 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `server.py` `APP_MODE = ` `class _AppGate:` `def _app_guard(` `@app.get("/api/app/state")` `@app.post("/api/app/serve")` `async def app_parent_watch(` — ก่อนกดเปิด: กันเครื่องอื่น งานอัตโนมัติรอ · ควบคุมด้วย token · แอปตาย = Python ปิดตาม
 ! ไม่ตั้ง KARA_APP_MODE (เช่น ./run.sh) ต้องทำงานเหมือนเดิมทุกอย่าง
 
+### Mac เป็นเซิร์ฟเวอร์อย่างเดียว + iPad เป็นจอหลัก (QR, สถานะจอ, กันหลับ, เพิ่มไปหน้าจอโฮม, กันจอดับ)
+คำค้น: iPad, ไอแพด, จอบนเครื่องอื่น, เซิร์ฟเวอร์อย่างเดียว, headless, เปิดทิ้งไว้, กันหลับ, จอ Mac ดับ, พับฝา, เปิดเซิร์ฟเวอร์อัตโนมัติ, เปิดตอนเข้าเครื่อง, login item, QR จอทีวี, tvqr, จอหลักอยู่ไหน, หน้าจอโฮม, apple-touch-icon, wake lock, กันจอดับ, NoSleep
+- `desktop/main.js` `const tvAutoPref = ` `const autoServePref = ` `const loginItemOn = ` — สวิตช์ในแอป (app-config.json): เปิดจอบนเครื่องนี้ตอนกดเปิด (ค่าเริ่มต้นเปิด), เปิดเซิร์ฟเวอร์ทันทีที่เปิดแอป, เปิดแอปตอนเข้าสู่ระบบ (เฉพาะแอปที่ pack แล้ว)
+- `desktop/main.js` `function setSleepBlock(` `const syncSleep = ` `function watchScreen(` — มีจอทีวีในแอป = prevent-display-sleep · ไม่มี = prevent-app-suspension (จอ Mac ดับได้) · ถาม /api/app/state ทุก 3 วิว่าจอหลักอยู่ไหน
+- `desktop/ui/app.js` `function screenText()` `function sleepText()` `const tvQr = ` `function tvHtml()` — สถานะจอ / QR ลิงก์ iPad / ขั้นตอนเพิ่มไปหน้าจอโฮม
+- `server.py` `def _tv_screen(` `def _app_state(` `@app.get("/tvqr.png")` `@app.get("/icon.png")` — จอหลักที่ต่ออยู่ (here/device จาก hello), tvUrl = IP ในบ้านเสมอ + tvPublicUrl, QR ลิงก์จอเฉพาะเครื่องนี้, ไอคอนหน้าจอโฮม (desktop/assets/icon.png)
+- `static/player.html` `apple-mobile-web-app-capable` `const DEV_NAME = ` `function keepAwake(){` — meta เพิ่มไปหน้าจอโฮม, ชื่ออุปกรณ์ส่งใน hello, กันจอดับเฉพาะหน้า /tv/<รหัส> (https = Wake Lock, http ในบ้าน = วิดีโอดำไม่มีเสียงวนเล่น)
+! /tvqr.png มีรหัสลับของจอ ห้ามเปิดให้เครื่องอื่น (_is_local) · พับฝา MacBook แล้วเครื่องหลับเสมอ แอปกันไม่ได้ · tvAuto ค่าเริ่มต้นต้องเป็น true (เจ้าของเลือกให้จอเปิดเองไว้ก่อน) · iPad รุ่นใหม่ UA เป็น Macintosh ต้องดู maxTouchPoints
+
 ## Studio ใหม่ (static/studio/ — หน้า /studio)
 
 ### Studio ใหม่: กำลังเล่น / คลังเพลง / เปลี่ยนแหล่งเนื้อ / แก้ข้อความ

@@ -2,6 +2,12 @@
 <html lang="th"><head>
 <meta charset="utf-8"><title>Purich Karaoke</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- iPad: แชร์ > เพิ่มไปยังหน้าจอโฮม แล้วเปิดเป็นแอปเต็มจอ ไม่มีแถบ Safari -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="จอคาราโอเกะ">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;600;700&display=swap" rel="stylesheet">
@@ -229,7 +235,7 @@
   <div id="evicted" class="hide">
     <div class="ic">🖥️</div>
     <div class="big">จอนี้ถูกแทนที่แล้ว</div>
-    <div class="sub">มีจอหลักเปิดอยู่ที่หน้าต่างอื่น — แตะเพื่อยึดกลับมาที่จอนี้</div>
+    <div class="sub">มีจอหลักเปิดอยู่ที่เครื่องหรือหน้าต่างอื่น — แตะเพื่อยึดกลับมาที่จอนี้</div>
   </div>
   <div id="unlock" class="hide">
     <div class="ic">🔊</div>
@@ -304,7 +310,7 @@ let lastBaseUrl = null;
 function connect(){
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);   // ผ่าน Cloudflare (https) ต้องเป็น wss
   ws.onopen = ()=>{ $('#conn').classList.remove('show');
-                    if(!evicted) sendWs({action:'hello', role:'player', id:PLAYER_ID, tv:TV_KEY}); };
+                    if(!evicted) sendWs({action:'hello', role:'player', id:PLAYER_ID, tv:TV_KEY, dev:DEV_NAME}); };
   ws.onmessage = ev=>{
     const st = JSON.parse(ev.data);
     if(st.type === 'evicted'){ becomeEvicted(); return; }
@@ -338,6 +344,15 @@ let badTag=null;           // ชุดสเต็ม (เพลง@คีย�
 let gInstS=null, gVocS=null;   // gain ประจำ source ชุดที่เล่นอยู่ (ไว้ crossfade ตอนสลับคีย์/เริ่มใหม่)
 const PLAYER_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const TV_KEY = (location.pathname.match(/^\/tv\/([^/]+)/) || [])[1] || '';   // เปิดผ่านลิงก์ /tv/<รหัส>
+// ชื่ออุปกรณ์ให้แอป Mac แสดงว่าจอหลักอยู่ที่ไหน (iPad รุ่นใหม่แจ้งตัวเป็น Mac ต้องดูจากจอสัมผัส)
+const DEV_NAME = (()=>{
+  const ua = navigator.userAgent;
+  if(/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if(/iPhone/.test(ua)) return 'iPhone';
+  if(/SMART-TV|Tizen|Web0S|BRAVIA|AFT|GoogleTV|Android TV/i.test(ua)) return 'ทีวี';
+  if(/Android/.test(ua)) return /Mobile/.test(ua) ? 'มือถือ Android' : 'แท็บเล็ต Android';
+  return 'คอมพิวเตอร์';
+})();
 let evicted = false;
 let attached = false;   // ยังไม่ได้ resume ไปตำแหน่งจริง -> ห้ามรายงานทับค่าบนเซิร์ฟเวอร์
 let stemErr='';
@@ -684,12 +699,15 @@ function becomeEvicted(){
   try{ local.pause(); local.muted = true; }catch(e){}
   try{ if(ready) player.pauseVideo(); }catch(e){}
   if(ctx){ try{ ctx.suspend(); }catch(e){} }
+  if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock = null; }   // จอที่ถูกแทนแล้วปล่อยให้ดับได้
+  if(awakeVid) awakeVid.pause();
   $('#evicted').classList.remove('hide');
 }
 $('#evicted').addEventListener('click', ()=>{     // ยึดจอกลับมา
   $('#evicted').classList.add('hide');
   evicted = false; curLocal = null; lastRestart = null;
-  sendWs({action:'hello', role:'player', id:PLAYER_ID, tv:TV_KEY});
+  sendWs({action:'hello', role:'player', id:PLAYER_ID, tv:TV_KEY, dev:DEV_NAME});
+  keepAwake();
 });
 
 function showUnlock(){ $('#unlock').classList.remove('hide'); }
@@ -1436,6 +1454,34 @@ setInterval(()=>{
   const t = posNow();
   if(isFinite(t) && t >= 0) sendWs({action:'pos', t:+t.toFixed(2)});
 }, 2000);
+
+// ===== กันจอดับ (เฉพาะจอที่เปิดผ่านลิงก์ /tv/<รหัส> เช่น iPad) =====
+// เครื่องที่รันเซิร์ฟเวอร์ให้แอป Mac กันจอดับเอง · https (ลิงก์นอกบ้าน) ใช้ Wake Lock ได้
+// http ในบ้านใช้ Wake Lock ไม่ได้ -> เล่นวิดีโอดำเล็ก ๆ ไม่มีเสียงวนไว้ iOS จะไม่ดับจอระหว่างมีวิดีโอเล่น
+let wakeLock = null, awakeVid = null;
+function keepAwake(){
+  if(!TV_KEY || evicted || document.visibilityState !== 'visible') return;
+  if(navigator.wakeLock && window.isSecureContext){
+    if(wakeLock) return;
+    navigator.wakeLock.request('screen').then(l=>{
+      wakeLock = l;
+      l.addEventListener('release', ()=>{ wakeLock = null; });
+    }).catch(e=> clog('wakeLock', e));
+    return;
+  }
+  if(!awakeVid){
+    awakeVid = document.createElement('video');
+    awakeVid.muted = true; awakeVid.loop = true;
+    awakeVid.setAttribute('muted', ''); awakeVid.setAttribute('playsinline', ''); awakeVid.setAttribute('aria-hidden', 'true');
+    awakeVid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+    awakeVid.src = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAANCbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAD6AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAm10cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAA+gAAAAAAABAAAAAAHlbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAABAABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABkG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAVBzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFExhdmM2My4xLjEwMiBsaWJ4MjY0AAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAe/+EAFmdCwB7ZHsBEAAADAAQAAAMAEDxYuSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAAWOAAAAAAAAABhzdHRzAAAAAAAAAAEAAAAIAAAgAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAAIAAAAAQAAADRzdHN6AAAAAAAAAAAAAAAIAAAChgAAAAoAAAAKAAAACQAAAAkAAAAJAAAACQAAAAkAAAAUc3RjbwAAAAAAAAABAAADcgAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjMuMS4xMDIAAAAIZnJlZQAAAs9tZGF0AAACcAYF//9s3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMiBiMzU2MDVhIC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDExMSBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MCBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0wIHdlaWdodHA9MCBrZXlpbnQ9MjUwIGtleWludF9taW49MiBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAAA5liIQFf///D0UAAULfgAAAAAZBmjgK+oAAAAAGQZpUAr6gAAAABUGaYBX1AAAABUGagBT1AAAABUGaoBT1AAAABUGawBT1AAAABUGa4BL1';
+    document.body.appendChild(awakeVid);
+  }
+  if(awakeVid.paused) awakeVid.play().catch(()=>{});   // โหมดประหยัดพลังงานกันเล่นเอง -> ลองใหม่ตอนแตะจอ
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, {passive:true});
+keepAwake();
 
 connect();   // ท้ายสุด ให้ let ของเครื่องผสมเสียงถูกประกาศครบก่อน
 </script></body></html>
