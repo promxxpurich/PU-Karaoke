@@ -376,10 +376,63 @@ function ensureCtx(){
   if(ctx) return ctx;
   const AC = window.AudioContext || window.webkitAudioContext;
   ctx = new AC();
-  gMaster = ctx.createGain(); gMaster.gain.value = 0.8; gMaster.connect(ctx.destination);
+  gMaster = ctx.createGain(); gMaster.gain.value = 0.8;
   gInst = ctx.createGain(); gInst.gain.value = 1; gInst.connect(gMaster);
   gVoc  = ctx.createGain(); gVoc.gain.value  = 1; gVoc.connect(gMaster);
+  fx = buildFx(gMaster);
+  fx.out.connect(ctx.destination);
+  fxSig = ''; applyEq(fxTv);
   return ctx;
+}
+
+// ===== 🎚️ EQ เบส/กลาง/แหลม + 🛡️ กันเสียงแตก (tv.eq / tv.limit จาก Studio 📺 หรือรีโมท ⚙️) =====
+// ต่อหลังเสียงรวม: gMaster → [EQ] → [กันแตก] → ลำโพง · แต่ละช่วงมีทางตรง (dry) คู่กับทางผ่านตัวกรอง (wet)
+// ปิด = ทางตรงล้วน ได้เสียงเดิมเป๊ะ · สลับด้วยการไล่ gain 50ms ไม่มีเสียงคลิก
+// มีผลเฉพาะตอนเล่นผ่านสเต็ม — วิดีโอ/YouTube ที่เล่นเสียงตัวเองไม่ผ่านตรงนี้
+const LIM_DB = -2;                 // เพดานกันแตก (dBFS)
+let fx = null, fxTv = {}, fxSig = '';
+function buildFx(input){
+  const stage = (src, first, last) => {
+    const out = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+    wet.gain.value = 0;
+    src.connect(dry); dry.connect(out);
+    src.connect(first); last.connect(wet); wet.connect(out);
+    return {dry, wet, out};
+  };
+  const band = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f;
+    if(q) b.Q.value = q; b.gain.value = 0; return b; };
+  const lo = band('lowshelf', 100), mid = band('peaking', 1000, 0.8), hi = band('highshelf', 8000);
+  lo.connect(mid); mid.connect(hi);
+  const eq = stage(input, lo, hi);
+  // limiter = compressor อัตรา 20:1 ไม่มี knee · DynamicsCompressorNode เพิ่ม makeup gain เอง
+  // ((1/gain ที่ 0 dBFS)^0.6 ตามสเปก) -> หักคืนด้วย trim ให้เสียงที่ต่ำกว่าเพดานดังเท่าเดิม
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = LIM_DB; comp.knee.value = 0; comp.ratio.value = 20;
+  comp.attack.value = 0.003; comp.release.value = 0.2;
+  const trim = ctx.createGain();
+  trim.gain.value = Math.pow(10, (LIM_DB + (0 - LIM_DB) / 20) / 20 * 0.6);
+  comp.connect(trim);
+  const lim = stage(eq.out, comp, trim);
+  return {lo, mid, hi, eq, lim, comp, out: lim.out};
+}
+function applyEq(tv){
+  fxTv = tv || {};
+  if(!fx) return;
+  const on = fxTv.eq === true, limOn = fxTv.limit === true;
+  const db = k => on ? Math.max(-12, Math.min(12, +fxTv[k] || 0)) : 0;
+  const sig = [on, limOn, db('eqBass'), db('eqMid'), db('eqTreble')].join();
+  if(sig === fxSig) return;
+  fxSig = sig;
+  // ไล่แบบเส้นตรง 50ms ถึงค่าเป้าหมายเป๊ะ (setTargetAtTime เข้าใกล้ 0 แต่ไม่ถึง -> ทางที่ปิดยังรั่วนิดหนึ่ง)
+  const t = ctx.currentTime;
+  const ramp = (p, v) => { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); p.linearRampToValueAtTime(v, t + 0.05); };
+  ramp(fx.lo.gain, db('eqBass'));
+  ramp(fx.mid.gain, db('eqMid'));
+  ramp(fx.hi.gain, db('eqTreble'));
+  ramp(fx.eq.dry.gain, on ? 0 : 1);
+  ramp(fx.eq.wet.gain, on ? 1 : 0);
+  ramp(fx.lim.dry.gain, limOn ? 0 : 1);
+  ramp(fx.lim.wet.gain, limOn ? 1 : 0);
 }
 
 // นาฬิกาหลัก: ระหว่าง ctx.suspend() ค่า currentTime ไม่เดิน ตำแหน่งจึงถูกต้องเองข้ามการพัก
@@ -772,6 +825,7 @@ function apply(st){
   if(!st) return;
   const c = st.current;
   applyMix(st.mix);          // ทุกเส้นทาง ไม่ว่าจะโหมดไหน
+  applyEq(st.tv);
   applyTv(st.tv);
   document.body.classList.toggle('paused', !st.playing);
   $('#idle').classList.toggle('hide', !!c);

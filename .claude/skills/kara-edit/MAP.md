@@ -166,6 +166,14 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `static/player.html` `#unlock{position:absolute` `<div id="unlock"` `function onGesture(){` — overlay 🔊 แตะจอเพื่อเปิดเสียง (resume AudioContext)
 ! stopSources/startStems ต้องถอด onended ก่อน stop() ไม่งั้นยิง 'ended' หลอกให้ข้ามเพลง · applyMix ห้ามแตะ local.muted (apply() เป็นเจ้าของ) · onGesture ทำงานเฉพาะตอน needUnlock · ?nostems ใน URL = ปิดโหมดสเต็ม
 
+### 🎚️ EQ เบส/กลาง/แหลม + 🛡️ กันเสียงแตก (tv.eq / tv.limit)
+คำค้น: EQ, อีคิว, equalizer, เบส, bass, เสียงกลาง, mid, เสียงแหลม, treble, ปรับเสียง, ปรับเสียงละเอียด, กันเสียงแตก, เสียงแตก, limiter, compressor, clipping, เบสหนัก, เสียงใส, นุ่มหู, preset ปุ่มสำเร็จรูป
+- `static/player.html` `const LIM_DB = ` `function buildFx(input){` `function applyEq(tv){` — gMaster → EQ (lowshelf 100Hz / peaking 1kHz / highshelf 8kHz, ±12 dB) → limiter −2 dBFS → ลำโพง · แต่ละช่วงมีทางตรง (dry) คู่ทางผ่านตัวกรอง (wet) ไล่ gain แบบเส้นตรง 50ms
+- `server.py` `"eqBass": (int, 0, -12, 12),` `TV_EQ_KEYS = ` `elif act == "eq":` — ค่าใน TV_SCHEMA + รีโมทตั้งได้ (เขียน tv.json เหมือน 👥/🎬)
+- `static/remote.html` `id="eqrow"` `id="eqpre"` `const EQ_PRESETS = { flat` — ⚙️ เปิด/ปิด, ปุ่มสำเร็จรูป, สไลเดอร์ 3 ย่าน (ลาก = เปิด EQ ให้เอง), สวิตช์กันแตก · makeSlider รับช่วงอื่น + ข้อความที่ส่งเองได้ (opt.fmt / opt.msg)
+- `static/tvset/tvset.js` `{ title: 'เสียงจอหลัก', fields: [` `function applyEqPreset(id) {` `stage.panel === 'eq'` — แถวใน 📺 + แผงปุ่มสำเร็จรูปใต้จอจำลอง
+! ปิดทั้งคู่ = ทางตรงล้วน เสียงเดิมเป๊ะ · มีผลเฉพาะตอนเล่นสเต็ม (วิดีโอ/YouTube ที่เล่นเสียงตัวเองไม่ผ่านกราฟนี้) · DynamicsCompressorNode เพิ่ม makeup gain เอง ((1/gain ที่ 0 dBFS)^0.6) จึงหักคืนด้วย trim — เปลี่ยน LIM_DB/ratio แล้วสูตร trim ต้องตามกัน · EQ_PRESETS มีสองชุด (remote.html, tvset.js) แก้ต้องแก้คู่
+
 ### แถบชื่อเพลงบนสุด + ชิปสถานะ + การ์ด "ต่อไป"
 คำค้น: ชื่อเพลง, แถบบน, title bar, now playing, คนร้อง, singer, ชิป, ไกด์ %, คำเตือน, กำลังเตรียมเสียง, กำลังแยกเสียง, ซ่อนแถบชื่อ, จางหาย, fade, ต่อไป, up next, เพลงถัดไป
 - `static/player.html` `#now{position:absolute` `#now .ti{font-size` `#now .gd{` — CSS แถบบน (ชื่อ / คนร้อง / ชิป)
@@ -821,7 +829,7 @@ anchor = ข้อความในบรรทัดเดียวของ�
 
 ### ตั้งค่าจอทีวี tv.json + ไฟล์ลับ .studio.json
 คำค้น: tv.json, combos.json, ตั้งค่าจอ, ตั้งค่าหน้าจอหลัก, จอทีวี, โลโก้, logo, .tv/logo.png, .studio.json, PIN, รหัส Studio, secret, token, mxmToken, publicUrl, gitignore, ความลับ, history.json
-- `tv.json` — ค่าจอหลักที่ตั้งจาก Studio 📺 (title, titleHide, singer, chips, lyrScale, lyrColor, lyrDim, karaColor, lyrBg, lyrShadow, lyrLift, qr, qrSize, time, next, addCard, logo, logoSize, idleText, countdown, voices, fadeIn, fadeOut, custom, customLead, customTail, customAud, skipBtn, skipMin); รูปมุมขวาบนที่ .tv/logo.png
+- `tv.json` — ค่าจอหลักที่ตั้งจาก Studio 📺 (title, titleHide, singer, chips, lyrScale, lyrColor, lyrDim, karaColor, lyrBg, lyrShadow, lyrLift, qr, qrSize, time, next, addCard, logo, logoSize, idleText, countdown, voices, fadeIn, fadeOut, custom, customLead, customTail, customAud, skipBtn, skipMin, mv, eq, eqBass, eqMid, eqTreble, limit); รูปมุมขวาบนที่ .tv/logo.png
 - `lyrics-in/README.md` `## ตั้งค่าหน้าจอหลัก` — ความหมายของแต่ละค่า (ลบไฟล์ = กลับค่าเริ่มต้น)
 - `.gitignore` `.studio.json` `history.json` `.chrome-player/` — ไฟล์ลับ/ส่วนตัวนอก git: .studio.json = {pin, secret, tv (รหัสลิงก์จอ), publicUrl, mxmToken}, history.json = ประวัติเพลง + ชื่อคนร้อง, โปรไฟล์ Chrome ของจอหลัก
 - `server.py` `COMBOS_FILE = ` — combos.json (สร้างเมื่อสร้างคอมโบแรก): 🎬 คอมโบที่จัดในแท็บ ✂️ [{id, name, items: [{videoId, title, start?, end?, fadeIn?, fadeOut?}]}]

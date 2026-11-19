@@ -243,7 +243,14 @@ TV_SCHEMA: dict[str, tuple] = {
     "skipBtn": (bool, True),         # ⏩ ปุ่มข้ามอินโทรบนรีโมท
     "skipMin": (int, 15, 5, 60),     # อินโทรยาวเกินกี่วิถึงโผล่ปุ่ม
     "mv": (bool, False),             # 🎬 MV จากเนื้อเพลงแทนวิดีโอ (เฉพาะเพลงที่มี mv.json) — ปิด = จอเหมือนเดิม
+    # 🎚️ เสียงของจอหลัก (Web Audio ตอนเล่นสเต็ม) — ปิดทั้งคู่ = เสียงเดิมเป๊ะ
+    "eq": (bool, False),             # EQ เบส/กลาง/แหลม
+    "eqBass": (int, 0, -12, 12),     # dB (lowshelf 100Hz)
+    "eqMid": (int, 0, -12, 12),      # dB (peaking 1kHz)
+    "eqTreble": (int, 0, -12, 12),   # dB (highshelf 8kHz)
+    "limit": (bool, False),          # 🛡️ กันเสียงแตก (limiter ที่ −2 dBFS)
 }
+TV_EQ_KEYS = ("eq", "eqBass", "eqMid", "eqTreble", "limit")   # ค่าที่รีโมทตั้งได้ (act "eq")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -6760,6 +6767,11 @@ async def ws_endpoint(ws: WebSocket):
                     elif act == "mv":                      # 🎬 MV จากเนื้อเพลง เปิด-ปิดจากรีโมท (ค่าเดียวกับ Studio)
                         room.tv = _clean_tv({"mv": bool(msg.get("on"))}, room.tv)
                         await asyncio.to_thread(_write_json_atomic, TV_FILE, room.tv)
+                    elif act == "eq":                      # 🎚️ EQ / 🛡️ กันเสียงแตก จากรีโมท (ค่าเดียวกับ Studio 📺)
+                        _eq = {k: msg[k] for k in TV_EQ_KEYS if k in msg}
+                        if _eq:
+                            room.tv = _clean_tv(_eq, room.tv)
+                            await asyncio.to_thread(_write_json_atomic, TV_FILE, room.tv)
                     elif act == "ended":
                         # ต้องมาจากจอหลักเท่านั้น: จอที่ถูกไล่ไปแล้วยังนับถอยหลัง error แล้วส่ง ended ได้
                         if getattr(ws, "_is_player", False) and _targets_current(msg):

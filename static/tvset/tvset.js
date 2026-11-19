@@ -45,6 +45,13 @@ const TV_GROUPS = [
     { key: 'customTail', type: 'int', def: 5, min: 0, max: 15, unit: 'วิ', label: 'จบหลังท่อนสุดท้าย' },
     { key: 'customAud', type: 'int', def: 0, min: 0, max: 5, unit: 'วิ', label: 'เฟดเสียงออกในโหมด Custom', hint: '0 = ตัดเสียงทันที' },
   ] },
+  { title: 'เสียงจอหลัก', fields: [
+    { key: 'eq', type: 'bool', def: false, label: 'ปรับเสียงเบส กลาง แหลม (EQ)', hint: 'ใช้กับเพลงที่แยกเสียงแล้ว' },
+    { key: 'eqBass', type: 'int', def: 0, min: -12, max: 12, unit: 'dB', label: 'เบส' },
+    { key: 'eqMid', type: 'int', def: 0, min: -12, max: 12, unit: 'dB', label: 'เสียงกลาง' },
+    { key: 'eqTreble', type: 'int', def: 0, min: -12, max: 12, unit: 'dB', label: 'เสียงแหลม' },
+    { key: 'limit', type: 'bool', def: false, label: 'กันเสียงแตก', hint: 'แนะนำให้เปิดเมื่อเพิ่มเบส' },
+  ] },
   { title: 'ปุ่มข้ามอินโทร', fields: [
     { key: 'skipBtn', type: 'bool', def: true, label: 'ปุ่มข้ามอินโทรบนรีโมท' },
     { key: 'skipMin', type: 'int', def: 15, min: 5, max: 60, unit: 'วิ', label: 'แสดงปุ่มเมื่ออินโทรยาวเกิน' },
@@ -92,6 +99,11 @@ const FIELD_VIEW = {
   customLead: { scene: 'sing', panel: 'custom', dep: 'custom' },
   customTail: { scene: 'sing', panel: 'custom', dep: 'custom' },
   customAud: { scene: 'sing', panel: 'custom', dep: 'custom' },
+  eq: { scene: null, panel: 'eq' },
+  eqBass: { scene: null, panel: 'eq', dep: 'eq' },
+  eqMid: { scene: null, panel: 'eq', dep: 'eq' },
+  eqTreble: { scene: null, panel: 'eq', dep: 'eq' },
+  limit: { scene: null, panel: 'eq' },
   skipBtn: { scene: null, panel: 'skip' },
   skipMin: { scene: null, panel: 'skip', dep: 'skipBtn' },
 };
@@ -163,6 +175,7 @@ const isChanged = (f, c) => JSON.stringify(c[f.key]) !== JSON.stringify(f.def);
 
 function fmtValue(f, v) {
   if (f.type === 'bool') return v ? 'เปิด' : 'ปิด';
+  if (f.type === 'int' && f.unit === 'dB') return v === 0 ? '0 dB' : `${v > 0 ? '+' : ''}${v} dB`;
   if (f.type === 'int') return f.key === 'titleHide' && v === 0 ? 'แสดงตลอด' : (v === 0 && f.hint ? f.hint.split('= ')[1] : `${v} ${f.unit}`);
   if (f.type === 'select') return f.options.find(([o]) => o === v)[1];
   if (f.type === 'chips') return v.length ? v.map((k) => f.options.find(([o]) => o === k)[1]).join(', ') : 'ไม่แสดง';
@@ -321,6 +334,14 @@ function renderPanel() {
       ${c.custom ? `<div class="timeline" role="img" aria-label="ช่วงที่เล่นของเพลงในโหมด Custom">${seg('cut', 'ตัดทิ้ง', 3)}${seg('keep', `${c.customLead} วิ`, Math.max(c.customLead, 2))}${seg('sing', 'ท่อนร้อง', 12)}${seg('keep', `${c.customTail} วิ`, Math.max(c.customTail, 2))}${seg('cut', 'ตัดทิ้ง', 3)}</div>
       <p class="muted small">เริ่มก่อนท่อนแรก ${c.customLead} วิ จบหลังท่อนสุดท้าย ${c.customTail} วิ ${c.customAud ? `เสียงเฟดออก ${c.customAud} วิ` : 'เสียงตัดทันที'}</p>`
     : '<p class="muted small">ปิดอยู่ เล่นแต่ละเพลงเต็มตั้งแต่ต้นจนจบ</p>'}</section>`;
+  } else if (stage.panel === 'eq') {
+    const cur = EQ_PRESETS.find(([, , v]) => c.eq && v.every((x, i) => x === c[EQ_BANDS[i]]));
+    const sum = c.eq ? EQ_BANDS.map((k) => `${fieldOf(k).label} ${fmtValue(fieldOf(k), c[k])}`).join(' · ') : 'EQ ปิดอยู่ เสียงตามต้นฉบับ';
+    box.innerHTML = `<section class="card panel"><h2>เสียงจอหลัก (ไม่แสดงบนจอทีวี)</h2>
+      <div class="eqpre">${EQ_PRESETS.map(([id, t]) => `<button class="btn${cur && cur[0] === id ? ' primary' : ''}" data-eqpre="${id}">${esc(t)}</button>`).join('')}</div>
+      <p class="muted small">${esc(sum)} · กันเสียงแตก${c.limit ? 'เปิด' : 'ปิด'}</p>
+      <p class="muted small">ปรับได้จากรีโมท ⚙️ ด้วย · มีผลเฉพาะเพลงที่แยกเสียงแล้ว</p></section>`;
+    for (const b of $$('[data-eqpre]', box)) b.onclick = () => applyEqPreset(b.dataset.eqpre);
   } else if (stage.panel === 'skip') {
     box.innerHTML = `<section class="card panel"><h2>ปุ่มบนรีโมท (ไม่แสดงบนจอทีวี)</h2>
       <div class="phone">${c.skipBtn ? `<button class="btn primary" tabindex="-1" aria-hidden="true">${icon('skip')}ข้ามอินโทร</button>` : '<span class="muted small">ไม่มีปุ่มข้ามอินโทร</span>'}</div>
@@ -328,6 +349,26 @@ function renderPanel() {
   } else {
     box.innerHTML = '';
   }
+}
+
+// ปุ่มสำเร็จรูป: เปิด EQ + กันแตก แล้วตั้งสามย่าน (ชุดเดียวกับรีโมท ⚙️ ใน static/remote.html)
+const EQ_BANDS = ['eqBass', 'eqMid', 'eqTreble'];
+const EQ_PRESETS = [['flat', 'ปกติ', [0, 0, 0]], ['bass', 'เบสหนัก', [6, 0, 1]], ['clear', 'เสียงใส', [-1, 2, 4]], ['soft', 'นุ่มหู', [3, -1, -3]]];
+function applyEqPreset(id) {
+  const p = EQ_PRESETS.find(([k]) => k === id);
+  if (!p) return;
+  const patch = { eq: true, limit: true };
+  EQ_BANDS.forEach((k, i) => { patch[k] = p[2][i]; });
+  Object.assign(S.cfg, patch);
+  saveLater(patch);
+  for (const k of Object.keys(patch)) {
+    const row = $(`[data-row="${k}"]`);
+    if (row) row.outerHTML = fieldHtml(fieldOf(k), cfgOf(S));
+  }
+  bindTvFields();
+  stage.panel = 'eq';
+  renderPanel();
+  renderChanges();
 }
 
 function renderChanges() {
