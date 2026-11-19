@@ -21,6 +21,9 @@ K.THUMB_CACHE = K.SONGS / ".thumbs"
 K.LYRICS_IN = TMP / "lyrics-in"
 K.SEG_CACHE = TMP / "seg"
 K.STUDIO_FILE = TMP / "studio.json"
+K.ROOMS_FILE = TMP / "rooms.json"     # 🚪 ห้องเพิ่มเติมของเครื่องจริงห้ามโผล่ในการทดสอบ
+K._extra.clear()
+K._rooms_on = False
 K.HISTORY_FILE = TMP / "history.json"
 K.TV_FILE = TMP / "tv.json"
 K.TV_DIR = TMP / "tvdir"

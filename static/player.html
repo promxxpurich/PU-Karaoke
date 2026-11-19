@@ -308,27 +308,33 @@ window.onYouTubeIframeAPIReady = ()=>{
 
 let lastBaseUrl = null;
 function connect(){
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);   // ผ่าน Cloudflare (https) ต้องเป็น wss
+  if(roomGone) return;
+  // 🚪 รหัสในลิงก์ /tv/<รหัส> บอกเซิร์ฟเวอร์ว่าจอนี้เป็นของห้องไหน (ห้องหลักหรือห้องเพิ่มเติม)
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${TV_KEY ? '?tv=' + encodeURIComponent(TV_KEY) : ''}`);   // ผ่าน Cloudflare (https) ต้องเป็น wss
   ws.onopen = ()=>{ $('#conn').classList.remove('show');
                     if(!evicted) sendWs({action:'hello', role:'player', id:PLAYER_ID, tv:TV_KEY, dev:DEV_NAME}); };
   ws.onmessage = ev=>{
     const st = JSON.parse(ev.data);
     if(st.type === 'evicted'){ becomeEvicted(); return; }
+    if(st.type === 'roomgone'){ goneRoom(); return; }
     if(st.type === 'added'){ showAdded(st.id); return; }
     if(st.type && st.type!=='state') return;
     if(evicted) return;                       // ถูกแทนที่แล้ว ไม่ต้องเล่นอะไรอีก
     window._state = st;
-    $('#idleurl').textContent = st.baseUrl + '/r';
-    if(st.baseUrl !== lastBaseUrl){          // ลิงก์เปลี่ยน (เปิด/ปิด Cloudflare) -> โหลด QR ใหม่ ไม่ต้องรีเฟรชจอ
-      lastBaseUrl = st.baseUrl;
-      const src = '/qr.png?v=' + encodeURIComponent(st.baseUrl);
+    // ห้องเพิ่มเติม: QR/ลิงก์ชี้รีโมทของห้องนี้ ผ่านลิงก์เดียวกับที่จอนี้เปิดเข้ามา (ในบ้าน หรือนอกบ้านที่บ้านเพื่อน)
+    const rpath = st.remotePath || '/r';
+    const rbase = rpath !== '/r' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? location.origin : st.baseUrl;
+    $('#idleurl').textContent = rbase + rpath;
+    if(rbase + rpath !== lastBaseUrl){       // ลิงก์เปลี่ยน (เปิด/ปิด Cloudflare) -> โหลด QR ใหม่ ไม่ต้องรีเฟรชจอ
+      lastBaseUrl = rbase + rpath;
+      const src = '/qr.png?v=' + encodeURIComponent(st.baseUrl) + (rpath !== '/r' ? '&p=' + encodeURIComponent(rpath) : '');
       document.querySelectorAll('.qcard img, #qrflo img').forEach(im => { im.src = src; });
     }
     renderNext(st.queue);
     apply(st);
     renderAdded();
   };
-  ws.onclose = ()=>{ $('#conn').classList.add('show'); setTimeout(connect,1500); };
+  ws.onclose = ()=>{ if(roomGone) return; $('#conn').classList.add('show'); setTimeout(connect,1500); };
   ws.onerror = ()=>{ try{ ws.close(); }catch(e){} };
 }
 
@@ -692,6 +698,15 @@ function driftTick(){
   else local.playbackRate = 1;
 }
 
+// 🚪 ห้องถูกลบ / ปิดโหมดหลายห้อง / เปลี่ยนลิงก์ -> หยุดเล่น เลิกต่อใหม่ บอกให้ขอลิงก์ใหม่
+let roomGone = false;
+function goneRoom(){
+  roomGone = true;
+  becomeEvicted();
+  $('#evicted .big').textContent = 'ห้องนี้ปิดแล้ว';
+  $('#evicted .sub').textContent = 'ขอลิงก์จอใหม่จากเจ้าของเครื่อง';
+  $('#evicted').style.pointerEvents = 'none';
+}
 function becomeEvicted(){
   evicted = true;
   hideErr(); resetFade();                          // นับถอยหลังค้างอยู่ห้ามส่ง ended ไปข้ามเพลงของจอใหม่

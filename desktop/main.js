@@ -1,6 +1,6 @@
 // โปรเซสหลักของแอป Purich Karaoke: คุม Python, จอทีวี, ลิงก์นอกบ้าน และกันเครื่องหลับ
 // เปิดแอป = Python โหมดเฉพาะเครื่องนี้ · กดเปิด = ปล่อยเครื่องอื่นเข้าในโปรเซสเดิม · กดปิด = รีสตาร์ทกลับโหมดเฉพาะเครื่อง (ล้างงานหนัก)
-const { app, BrowserWindow, Menu, dialog, ipcMain, powerSaveBlocker, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, powerSaveBlocker, screen, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -41,6 +41,7 @@ const state = {
   displayId: 'auto',
   urls: { remoteUrl: '', tvUrl: '', tvPublicUrl: '', publicUrl: '' },
   screen: { connected: false, here: false, device: '' },   // จอหลักที่ต่ออยู่ (เครื่องนี้ / iPad / ไม่มี)
+  rooms: { on: false, list: [], max: 0 },                   // 🚪 โหมดหลายห้อง (มาจาก /api/app/state)
   notice: null,           // { kind: info|ok|bad, title, text, log?: bool }
 };
 
@@ -124,9 +125,14 @@ const run = (file, args, opt = {}) => new Promise((resolve) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ===== คุย API ของเซิร์ฟเวอร์ ===== */
-async function appApi(pathname, method = 'GET') {
-  const r = await fetch(BASE + pathname, { method, headers: { 'x-kara-app': TOKEN }, signal: AbortSignal.timeout(4000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+async function appApi(pathname, method = 'GET', body) {
+  const headers = { 'x-kara-app': TOKEN, ...(body ? { 'Content-Type': 'application/json' } : {}) };
+  const r = await fetch(BASE + pathname, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = (await r.json()).detail || ''; } catch { /* ไม่ใช่ JSON */ }
+    throw new Error(detail || `HTTP ${r.status}`);
+  }
   return r.json();
 }
 async function refreshUrls() {
@@ -134,6 +140,7 @@ async function refreshUrls() {
     const s = await appApi('/api/app/state');
     state.urls = { remoteUrl: s.remoteUrl, tvUrl: s.tvUrl, tvPublicUrl: s.tvPublicUrl || '', publicUrl: s.publicUrl };
     state.screen = s.tv || { connected: false, here: false, device: '' };
+    state.rooms = s.rooms || { on: false, list: [], max: 0 };
     return s;
   } catch { return null; }
 }
@@ -328,9 +335,9 @@ function watchScreen(on) {
   screenTimer = null;
   if (!on) { state.screen = { connected: false, here: false, device: '' }; return; }
   screenTimer = setInterval(async () => {
-    const before = JSON.stringify([state.screen, state.urls]);
+    const before = JSON.stringify([state.screen, state.urls, state.rooms]);
     await refreshUrls();
-    if (JSON.stringify([state.screen, state.urls]) !== before) broadcast();
+    if (JSON.stringify([state.screen, state.urls, state.rooms]) !== before) broadcast();
   }, 3000);
 }
 async function startServer() {
@@ -542,6 +549,23 @@ const ACTIONS = {
   'pref:autoServe': (on) => writeConfig({ autoServe: !!on }),
   // เปิดแอปเองตอนเข้าสู่ระบบ Mac: ใช้ได้เฉพาะแอปที่สร้างแล้ว (npm start จะไปลงทะเบียน Electron แทน)
   'pref:loginItem': (on) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!on }); },
+  // 🚪 หลายห้อง: ส่งต่อให้ Python (ลบห้อง / เปลี่ยนลิงก์ ถามก่อน เพราะจอและรีโมทของห้องนั้นหลุดทันที)
+  'rooms:op': async (body) => {
+    if (!body || typeof body !== 'object') return;
+    const r = state.rooms.list.find((x) => x.id === body.id);
+    if (body.op === 'del' || body.op === 'rekey') {
+      const del = body.op === 'del';
+      const ans = await ask({
+        message: del ? `ลบ "${r?.name ?? 'ห้องนี้'}" ไหม?` : `เปลี่ยนลิงก์ของ "${r?.name ?? 'ห้องนี้'}" ไหม?`,
+        detail: del ? 'คิวเพลงของห้องนี้หายไป จอทีวีและรีโมทของห้องนี้หลุดทันที' : 'ลิงก์และ QR เดิมใช้ไม่ได้ทันที ต้องส่งลิงก์ใหม่ให้จอและแขกอีกครั้ง',
+        buttons: [del ? 'ลบห้อง' : 'เปลี่ยนลิงก์', 'ยกเลิก'],
+      });
+      if (ans !== 0) return;
+    }
+    const s = await appApi('/api/app/rooms', 'POST', body);
+    state.rooms = s.rooms;
+  },
+  'clip:copy': (text) => { clipboard.writeText(String(text)); },
   'notice:clear': () => { state.notice = null; },
   'log:show': showLog,
   'project:choose': chooseProject,

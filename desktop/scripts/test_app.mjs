@@ -318,6 +318,20 @@ async function headlessRun() {
   await m.ev(`document.querySelector('#tvclose').click()`);
   check('ปิดจอบนเครื่องนี้: กลับเป็นจอ Mac ดับได้', await until(async () => { const x = await S(); return !x.tv.open && x.sleepKind === 'system'; }, 5000));
   pad.close();
+  // 🚪 หลายห้อง: เปิดโหมด เพิ่มห้อง ได้ QR ของห้อง แล้วลบ (ยืนยัน)
+  await m.ev(`document.querySelector('[data-tab=rooms]').click()`); await sleep(150);
+  await m.ev(`document.querySelector('#roomson').click()`);
+  check('หลายห้อง: เปิดโหมดแล้วมีปุ่มเพิ่มห้อง', await until(() => m.ev(`!!document.querySelector('#roomadd')`), 4000));
+  await m.ev(`document.querySelector('#roomadd').click()`);
+  check('หลายห้อง: เพิ่มห้องแล้วมีการ์ดพร้อม QR จอและรีโมท', await until(() => m.ev(`(()=>{const q=[...document.querySelectorAll('.room img[src*="tvqr.png"]')];return q.length===2&&q.every(i=>i.complete&&i.naturalWidth>0)})()`), 6000));
+  check('หลายห้อง: ลิงก์จอของห้องเปิดได้', (await req(new URL((await S()).rooms.list[0].tvUrl).pathname)).status === 200);
+  await shot(m, '33-rooms');
+  await m.ev(`document.querySelector('[data-net=pub]').click()`);
+  check('หลายห้อง: เลือกนอกบ้านแล้วเตือนให้เปิดลิงก์นอกบ้าน', await until(() => m.ev(`document.querySelector('.room .warn')?.textContent.includes('ลิงก์นอกบ้าน')`), 4000));
+  await m.ev(`document.querySelector('[data-del]').click()`);
+  check('หลายห้อง: ลบห้อง (ยืนยัน) แล้วการ์ดหาย', await until(async () => (await S()).rooms.list.length === 0 && await m.ev(`!document.querySelector('.room')`), 5000));
+  await m.ev(`document.querySelector('#roomson').click()`);
+  check('หลายห้อง: ปิดโหมดได้', await until(async () => (await S()).rooms.on === false, 4000));
   await m.ev(`document.querySelector('[data-tab=settings]').click()`); await sleep(150);
   await m.ev(`document.querySelector('[data-sec=system]').click()`); await sleep(150);
   check('ตั้งค่า: สวิตช์จอบนเครื่องนี้ปิดอยู่ตามค่าที่จำ', await m.ev(`!document.querySelector('#tvauto2').checked`));

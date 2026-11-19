@@ -430,7 +430,7 @@ anchor = ข้อความในบรรทัดเดียวของ�
 ### สถานะห้องและการ broadcast (Room state)
 คำค้น: state, สถานะห้อง, room, broadcast, ส่งสถานะ, websocket, ws, เพลงที่เล่นอยู่, current, position, ตำแหน่งเพลง, jobsRev, archiveRev, baseUrl, ฟิลด์บนการ์ด, dlStatus, sepStatus, lyrStatus, มือถือค้าง
 - `server.py` `class Room:` `def state(self)` `async def broadcast(self)` `async def send_all(self, msg` `room = Room()` — สถานะทั้งห้อง (queue/current/playing/mix/lyrMode/autoplay/tv/position) และ JSON ที่ส่งให้ทุกจอ
-- `server.py` `_lyr_told: tuple` `def _lyr_sig(` `async def _lyr_watch(` — broadcast จำลายนิ้วมือ (mtime) เนื้อ/words/offset ของเพลงที่เล่น · watchdog ทุก 10 วิเทียบแล้วส่งซ้ำเมื่อไฟล์เปลี่ยนจากนอกงานเซิร์ฟเวอร์ (รัน gen_lyrics เอง, แก้มือ, _drop_tail_junk)
+- `server.py` `def _lyr_sig(` `async def _lyr_watch(` — broadcast จำลายนิ้วมือ (mtime ใน Room.lyr_told ประจำห้อง) เนื้อ/words/offset ของเพลงที่เล่น · watchdog ทุก 10 วิเทียบแล้วส่งซ้ำเมื่อไฟล์เปลี่ยนจากนอกงานเซิร์ฟเวอร์ (รัน gen_lyrics เอง, แก้มือ, _drop_tail_junk)
 - `server.py` `async def _ws_send(` `def _ws_drop(` `WS_SEND_TIMEOUT = 5.0` `def _jobs_rev(` — ส่งให้แต่ละเครื่องโดยรอไม่เกิน 5 วิ (มือถือที่ล็อกจอจะไม่ถ่วงทั้งห้อง) และสร้างลายนิ้วมือของงานเบื้องหลังให้ Studio รู้ว่าต้องดึงรายการใหม่
 ! state() เรียก _dl_fields/_sep_fields/_lyr_fields/_fix_fields กับทุก item ในทุก broadcast ค่าที่เติมจึงต้องคำนวณเร็ว (แคชด้วย mtime) และห้าม raise ส่วน _fix_fields ต้องอยู่ท้ายสุด
 
@@ -888,6 +888,19 @@ anchor = ข้อความในบรรทัดเดียวของ�
 คำค้น: KARA_APP_MODE, โหมดแอป, app mode, ด่าน, gate, api/app/serve, api/app/state, KARA_PORT
 - `server.py` `APP_MODE = ` `class _AppGate:` `def _app_guard(` `@app.get("/api/app/state")` `@app.post("/api/app/serve")` `async def app_parent_watch(` — ก่อนกดเปิด: กันเครื่องอื่น งานอัตโนมัติรอ · ควบคุมด้วย token · แอปตาย = Python ปิดตาม
 ! ไม่ตั้ง KARA_APP_MODE (เช่น ./run.sh) ต้องทำงานเหมือนเดิมทุกอย่าง
+
+### 🚪 โหมดหลายห้อง: หลายจอพร้อมกัน แต่ละห้องมีคิว จอ รีโมท และลิงก์ของตัวเอง
+คำค้น: หลายห้อง, หลายจอ, ห้อง, room, rooms, multi room, ห้องเพิ่มเติม, ลิงก์แยก, rooms.json, roomgone, ห้องปิดแล้ว, /r/รหัส, ลิงก์ในบ้าน นอกบ้าน, เปลี่ยนลิงก์, rekey
+- `server.py` `class _Shared:` `class Room:` `def is_main(` — ของร่วมทุกห้อง (tv / history / archive_rev / lock เป็น property ไปที่ _Shared) แยกจากของประจำห้อง (คิว, current, mix, autoplay, clients, lyr_told)
+- `server.py` `_rooms_on = False` `def _all_rooms(` `def _extra_rooms(` `def _room_by_tv(` `def _room_by_r(` `def _load_rooms(` `def _save_rooms(` `async def _kick_room(` — ทะเบียนห้อง (ROOMS_FILE = rooms.json), ปิดโหมด = มีแต่ห้องหลัก
+- `server.py` `async def broadcast(self)` `async def _lyr_watch(` `def _prio_map(` `def _song_on_screen(` `async def _reprioritize(` — broadcast ของห้องหลักส่งต่อทุกห้อง (งานเบื้องหลังเรียกตัวนี้), งานโหลด/แยกเสียง/หาเนื้อเรียงตามคิวทุกห้องรวมกัน
+- `server.py` `room = _room_by_tv(_q.get("tv"))` `def _targets_current(` `def _playnow(` `def _begin_fade(` `async def _autoplay_fill(` `async def _queue_yt(` — websocket เลือกห้องจาก ?tv= / ?r= ตอนต่อ (room เป็นตัวแปร local ในฟังก์ชัน) แล้วส่งห้องให้ฟังก์ชันคิวทุกตัว
+- `server.py` `@app.get("/r/{key}"` `def _req_base(` `def qr_png(` `def _rooms_state(` `@app.post("/api/app/rooms")` `ROOMS_MAX = ` — รีโมทของห้อง, QR บนจอห้องชี้ /r/<รหัส> ผ่านลิงก์ที่จอเปิดเข้ามา, API จัดการห้องของแอป (mode/add/del/rename/net/rekey) + /tvqr.png?room=&kind=&net=
+- `static/player.html` `function goneRoom(){` `const rpath = ` — จอต่อด้วย ?tv=<รหัส>, ห้องปิด = ขึ้น "ห้องนี้ปิดแล้ว" เลิกต่อใหม่
+- `static/remote.html` `const ROOM_KEY = ` `id="roomchip"` — รีโมท /r/<รหัส> ต่อด้วย ?r=, ชิปชื่อห้องบนหัว
+- `desktop/ui/app.js` `function roomsHtml()` `function roomCard(` `function bindRooms()` — แท็บ ห้อง ในแอป
+- `desktop/main.js` `'rooms:op'` — ถามยืนยันก่อนลบ/เปลี่ยนลิงก์ แล้วส่งต่อ /api/app/rooms
+! รหัสที่ไม่ตรงห้องไหน (ลบแล้ว/ปิดโหมด) ต้องได้ roomgone ห้ามตกไปห้องหลัก · ค่าหน้าจอใช้ร่วม: รีโมทห้องไหนสลับ mv/eq/voices ก็เปลี่ยนทุกห้อง (เจ้าของเลือกเอง) · ฟังก์ชันที่แตะคิวต้องรับห้อง ไม่ใช้ room ตัว global ตรง ๆ · rooms.json มีรหัสลิงก์ ห้ามเข้า git
 
 ### Mac เป็นเซิร์ฟเวอร์อย่างเดียว + iPad เป็นจอหลัก (QR, สถานะจอ, กันหลับ, เพิ่มไปหน้าจอโฮม, กันจอดับ)
 คำค้น: iPad, ไอแพด, จอบนเครื่องอื่น, เซิร์ฟเวอร์อย่างเดียว, headless, เปิดทิ้งไว้, กันหลับ, จอ Mac ดับ, พับฝา, เปิดเซิร์ฟเวอร์อัตโนมัติ, เปิดตอนเข้าเครื่อง, login item, QR จอทีวี, tvqr, จอหลักอยู่ไหน, หน้าจอโฮม, apple-touch-icon, wake lock, กันจอดับ, NoSleep

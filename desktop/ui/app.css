@@ -158,3 +158,17 @@ body{position:relative}
 #frames iframe[hidden]{display:none}
 .field .path{max-width:330px;overflow-wrap:anywhere;user-select:text;text-align:right}
 .field input[type=password],.field input#pin{width:120px}
+
+/* ===== 🚪 หลายห้อง ===== */
+.rooms{display:grid;gap:14px;max-width:1160px;margin:0 auto}
+.room .rhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.room .rname{width:220px;font-weight:700}
+.room .grow{flex:1}
+.room .rstat{margin:12px 0 10px;font-size:13px;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.room .rstat .dot{display:inline-block;margin-right:4px}
+.room .rlinks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:10px}
+.room .rlink > b{display:block;margin-bottom:8px}
+.seg{display:inline-flex;border:1px solid rgba(var(--w),.14);border-radius:99px;overflow:hidden}
+.seg button{height:32px;padding:0 12px;background:var(--panel2);font-size:12.5px}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:700}
+@media (max-width:1080px){.room .rlinks{grid-template-columns:1fr}}

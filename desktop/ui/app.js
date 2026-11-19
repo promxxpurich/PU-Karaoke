@@ -150,6 +150,7 @@ function homeHtml() {
       ${cap(on, 'มือถือแขก', on ? 'เข้าได้ทาง QR' : 'ยังเข้าไม่ได้')}
       ${cap(on, 'งานอัตโนมัติ', on ? 'แยกเสียงและหาเนื้อตามคิว' : 'หยุดรอ เครื่องไม่ร้อน')}
       ${cap(S.sleepBlocked, 'กันเครื่องหลับ', sleepText())}
+      ${S.rooms?.on ? cap(on, 'ห้องเพิ่มเติม', `${S.rooms.list.length} ห้อง · ${S.rooms.list.filter((r) => r.tv.connected).length} จอเปิดอยู่`) : ''}
     </div></section>
     <div class="stack">
       <section class="card"><h2>ให้แขกเข้าใช้</h2>
@@ -222,6 +223,72 @@ function bindTv() {
   } else {
     $('#tvopen').onclick = () => act('tv:open');
   }
+}
+
+/* ===== 🚪 หลายห้อง ===== */
+function roomScreen(r) {
+  if (!r.tv.connected) return 'ยังไม่มีจอ';
+  return r.tv.here ? 'จอเปิดอยู่บนเครื่องนี้' : `จอเปิดอยู่บน ${r.tv.device || 'อุปกรณ์อื่น'}`;
+}
+function roomLinks(r) {
+  const pub = r.net === 'pub';
+  return { tv: pub ? r.tvPublicUrl : r.tvUrl, remote: pub ? r.remotePublicUrl : r.remoteUrl };
+}
+function roomQr(r, kind, url) {
+  return S.ready && url ? `<img src="${esc(S.base)}/tvqr.png?room=${esc(r.id)}&kind=${kind}&net=${esc(r.net)}&v=${encodeURIComponent(url)}" alt="QR">` : '';
+}
+function roomCard(r) {
+  const l = roomLinks(r);
+  const noPub = r.net === 'pub' && !S.urls.publicUrl;
+  const box = (kind, title, url, hint) => `<div class="rlink">
+      <b>${esc(title)}</b>
+      <div class="qrbox ${S.server === 'on' && url ? '' : 'off'}"><div class="qr">${roomQr(r, kind, url)}</div>
+        <div><div class="link">${esc(url || '-')}</div><div class="muted small">${esc(hint)}</div>
+        ${url ? `<button class="btn" data-copy="${esc(url)}" style="margin-top:8px">คัดลอกลิงก์</button>` : ''}</div></div></div>`;
+  return `<section class="card room" data-room="${esc(r.id)}">
+    <div class="rhead"><input type="text" class="rname" data-id="${esc(r.id)}" value="${esc(r.name)}" maxlength="30" aria-label="ชื่อห้อง">
+      <button class="btn" data-rename="${esc(r.id)}">บันทึกชื่อ</button>
+      <span class="grow"></span>
+      <div class="seg" role="group" aria-label="ลิงก์ของห้องนี้">
+        <button data-net="lan" data-id="${esc(r.id)}" aria-pressed="${r.net !== 'pub'}">ในบ้าน (Wi-Fi เดียวกัน)</button>
+        <button data-net="pub" data-id="${esc(r.id)}" aria-pressed="${r.net === 'pub'}">นอกบ้าน (ผ่านเน็ต)</button>
+      </div></div>
+    <p class="rstat"><span class="dot ${r.tv.connected ? 'ok' : ''}"></span>${esc(roomScreen(r))}
+      · ${r.title ? `กำลังเล่น ${esc(r.title)}${r.singer ? ` (${esc(r.singer)})` : ''}` : 'ยังไม่มีเพลง'}
+      · คิว ${r.queue} เพลง · รีโมท ${r.guests} เครื่อง</p>
+    ${noPub ? '<div class="warn">ลิงก์นอกบ้านยังปิดอยู่ เปิดสวิตช์ "ลิงก์นอกบ้าน" ที่หน้าแรกก่อน</div>' : ''}
+    <div class="rlinks">
+      ${box('tv', 'จอทีวีของห้องนี้', l.tv, 'เปิดบน iPad หรือทีวีของห้องนี้ ลิงก์มีรหัสลับ ส่งให้คนดูแลจอเท่านั้น')}
+      ${box('r', 'รีโมทสั่งเพลงของห้องนี้', l.remote, 'ให้แขกห้องนี้สแกน (QR นี้ขึ้นบนจอของห้องเองด้วย)')}
+    </div>
+    ${r.net === 'pub' ? '<p class="muted small" style="margin-top:8px">นอกบ้าน: วิดีโอวิ่งผ่านเน็ตบ้านนี้ ยิ่งหลายห้องยิ่งต้องใช้เน็ตขาขึ้นเยอะ อาจกระตุก</p>' : ''}
+    <div class="btns"><button class="btn" data-rekey="${esc(r.id)}">เปลี่ยนลิงก์ใหม่</button><button class="btn" data-del="${esc(r.id)}">ลบห้อง</button></div>
+  </section>`;
+}
+function roomsHtml() {
+  const R = S.rooms || { on: false, list: [], max: 0 };
+  return `<div class="rooms">
+    <section class="card"><div class="split" style="margin:0;padding:0;border:0"><div><h2 style="margin-bottom:4px">หลายห้องพร้อมกัน</h2>
+      <div class="muted small">แต่ละห้องมีจอทีวี คิวเพลง และรีโมทของตัวเอง ใช้คลังเพลงและค่าหน้าจอชุดเดียวกัน ห้องหลัก (จอทีวีและ QR เดิม) ใช้ได้เหมือนเดิมทุกอย่าง</div></div>
+      ${sw('roomson', 'โหมดหลายห้อง', R.on)}</div>
+      ${R.on ? `<div class="btns"><button class="btn primary" id="roomadd" ${R.list.length >= R.max ? 'disabled' : ''}>เพิ่มห้อง</button>
+        <span class="muted small" style="align-self:center">${R.list.length}/${R.max} ห้อง · เพลงในคิวทุกห้องต่อคิวแยกเสียงและหาเนื้อร่วมกัน ห้องเยอะเพลงใหม่จะรอนานขึ้น</span></div>` : ''}
+      ${R.on && S.server !== 'on' ? '<div class="warn" style="margin-top:12px">ลิงก์ของทุกห้องใช้ได้เมื่อกดเปิดเซิร์ฟเวอร์</div>' : ''}
+    </section>
+    ${R.on ? R.list.map(roomCard).join('') || '<p class="muted small" style="text-align:center">ยังไม่มีห้องเพิ่มเติม กดเพิ่มห้อง</p>' : ''}
+  </div>`;
+}
+function bindRooms() {
+  const op = (body, okMsg) => act('rooms:op', body).then(() => okMsg && toast(okMsg)).catch((e) => toast(String(e.message).replace(/^.*Error: /, '')));
+  $('#roomson').onchange = (e) => op({ op: 'mode', on: e.target.checked }, e.target.checked ? 'เปิดโหมดหลายห้องแล้ว' : 'ปิดโหมดหลายห้องแล้ว');
+  if ($('#roomadd')) $('#roomadd').onclick = () => op({ op: 'add' }, 'เพิ่มห้องแล้ว');
+  const rename = (id) => op({ op: 'rename', id, name: $(`.rname[data-id="${id}"]`).value }, 'บันทึกชื่อแล้ว');
+  for (const b of $$('[data-rename]')) b.onclick = () => rename(b.dataset.rename);
+  for (const i of $$('.rname')) i.onkeydown = (e) => { if (e.key === 'Enter') { i.blur(); rename(i.dataset.id); } };
+  for (const b of $$('[data-net]')) b.onclick = () => op({ op: 'net', id: b.dataset.id, net: b.dataset.net });
+  for (const b of $$('[data-rekey]')) b.onclick = () => op({ op: 'rekey', id: b.dataset.rekey }, 'เปลี่ยนลิงก์แล้ว');
+  for (const b of $$('[data-del]')) b.onclick = () => op({ op: 'del', id: b.dataset.del });
+  for (const b of $$('[data-copy]')) b.onclick = () => act('clip:copy', b.dataset.copy).then(() => toast('คัดลอกลิงก์แล้ว'));
 }
 
 /* ===== ตั้งค่า ===== */
@@ -306,20 +373,29 @@ function bindSettings() {
 
 /* ===== วาดหน้า ===== */
 const PAGE_KEYS = {
-  home: () => [S.server, S.ready, S.tunnel, S.tunnelBusy, S.displayId, S.displays, S.targetDisplayId, S.tv, S.urls, S.sleepBlocked, S.sleepKind, S.prefs, S.screen, blocked()],
+  home: () => [S.server, S.ready, S.tunnel, S.tunnelBusy, S.displayId, S.displays, S.targetDisplayId, S.tv, S.urls, S.sleepBlocked, S.sleepKind, S.prefs, S.screen, S.rooms, blocked()],
   studio: () => [S.ready, blocked()],
   now: () => [S.ready, blocked()],
   remote: () => [S.server, S.ready, blocked()],
   tv: () => [S.server, S.tv, S.displayId, S.displays, S.urls, S.prefs, S.screen],
+  rooms: () => [S.server, S.ready, S.rooms, S.urls.publicUrl, blocked()],
   settings: () => (ui.setSection === 'system' ? [S.ready, S.project, S.prefs, S.sleepKind, S.sleepBlocked] : [S.tunnel, S.tunnelBusy, S.urls, S.ready, blocked(), ui.setSection]),
 };
 function renderPage(force = false) {
   const key = JSON.stringify([ui.tab, PAGE_KEYS[ui.tab]()]);
   if (!force && key === ui.pageKey) return;
+  // กำลังพิมพ์ชื่อห้องอยู่: สถานะห้องเปลี่ยนทุกไม่กี่วิ ห้ามวาดทับช่องที่พิมพ์ค้าง
+  if (!force && ui.tab === 'rooms' && document.activeElement?.classList.contains('rname')) return;
   ui.pageKey = key;
   if (ui.tab === 'home') { page.innerHTML = homeHtml(); bindHome(); return; }
   if (ui.tab === 'settings') { page.innerHTML = settingsHtml(); bindSettings(); return; }
   if (ui.tab === 'studio' || ui.tab === 'now') { page.innerHTML = S.ready && !blocked() ? '' : waitingHtml('รอระบบพร้อม'); return; }
+  if (ui.tab === 'rooms') {
+    if (!S.ready || blocked()) { page.innerHTML = waitingHtml('รอระบบพร้อม'); return; }
+    page.innerHTML = roomsHtml();
+    bindRooms();
+    return;
+  }
   if (S.server !== 'on') { page.innerHTML = lockedHtml(ui.tab === 'remote' ? 'รีโมท' : 'จอทีวี'); bindLocked(); return; }
   if (ui.tab === 'remote') { page.innerHTML = ''; return; }
   page.innerHTML = tvHtml();

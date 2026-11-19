@@ -32,7 +32,7 @@ python3 .claude/skills/kara-edit/kmap.py check               # หลังแ�
 2. **ห้ามแก้เนื้อจริง** ใน `songs/yt/**/lyrics*.json` และ `lyrics-in/*.json` ที่ `src: manual-edit` (เจ้าของแก้มือไว้) งานอัตโนมัติต้องข้ามเนื้อที่คนแก้เอง
 3. **ทดสอบบนคลังปลอมเสมอ**: videoId ขึ้นต้น `TEST*`, เซิร์ฟเวอร์ทดสอบพอร์ตอื่น, ตั้ง env ก่อน `import server`:
    `KARA_YT_COOKIES=none KARA_WARM=off KARA_STUDIO_PIN=0000 KARA_SONGS_DIR=… KARA_SEG_DIR=… KARA_LYRICS_IN=… KARA_FA_CACHE=…`
-   แล้ว patch `server.SONGS / DL_DIR / THUMB_CACHE / LYRICS_IN / SEG_CACHE / STUDIO_FILE / HISTORY_FILE / TV_FILE / TV_DIR / COMBOS_FILE` และปิด lifespan ดูตัวอย่างครบใน `scripts/test_tv_lyrics.py`
+   แล้ว patch `server.SONGS / DL_DIR / THUMB_CACHE / LYRICS_IN / SEG_CACHE / STUDIO_FILE / HISTORY_FILE / TV_FILE / TV_DIR / COMBOS_FILE / ROOMS_FILE` (+ ล้าง `_extra`, `_rooms_on = False`) และปิด lifespan ดูตัวอย่างครบใน `scripts/test_tv_lyrics.py`
 4. **ชื่อไฟล์ทดสอบห้ามมีคำว่า `server.py`** เพราะ `stop.command`/`player.command` ฆ่า python ที่มีคำนี้ในอาร์กิวเมนต์
 5. `KARA_YT_COOKIES=none` ทุกครั้งที่ทดสอบ ไม่งั้นจะอ่านคุกกี้ Chrome จริงและเด้งหน้าต่าง Keychain ห้ามเปิดดูข้อมูลคุกกี้เอง
 6. อย่ายิงดาวน์โหลด YouTube จริงในการทดสอบ (โดนบล็อก IP ได้)
@@ -51,6 +51,7 @@ python3 .claude/skills/kara-edit/kmap.py check               # หลังแ�
 - **ทุกอย่างที่เปลี่ยนหน้าตาจอทีวีต้องมีสวิตช์เปิด/ปิด** ใน `tv.json` (`TV_SCHEMA` ใน server.py) + Studio แท็บ 📺 (และรีโมท ⚙️ ถ้าแขกอาจอยากสลับเอง) ค่า "ปิด" ต้องได้หน้าตาเดิมเป๊ะ
 - **เครื่องต้องไม่ร้อน**: ห้ามเสนอแปลงไฟล์วิดีโอทั้งคลังด้วย ffmpeg (เช่น AV1 → H.264), คลิปยาวเกิน 10 นาทีไม่แยกเสียง (`SEP_MAX_SEC`), demucs ต้องอยู่บน GPU และห้ามจำ device `cpu`
 - **ไม่มีจอที่สอง `/watch`** (เอาออกแล้วตามคำขอ อย่าใส่กลับ)
+- **โหมดหลายห้อง** (แอป แท็บ ห้อง): แต่ละห้องมีคิว จอ รีโมท และลิงก์ `/tv/<รหัส>` `/r/<รหัส>` ของตัวเอง ใช้คลังและค่าหน้าจอ (`tv.json`) ชุดเดียวกัน ปิดโหมด = มีแต่ห้องหลักเหมือนเดิม · ฟังก์ชันที่แตะคิวต้องรับห้องเป็นพารามิเตอร์ อย่าใช้ `room` ตัว global (= ห้องหลัก) ตรง ๆ
 - **คอมโบ** = จุดตัดที่ตั้งเองล้วน ใช้เสมอ; จุดเริ่ม-จบรายเพลง (`trim.json`) ใช้เฉพาะตอนเปิดโหมด Custom
 - **การค้นหา** ซ่อนคลิปที่ไม่ใช่เพลงเสมอ (ยาวเกิน 10 นาที, ไลฟ์, ออกกำลังกาย, ตลก, รีแอค/สอน, สัมภาษณ์) แก้ที่ `_NOT_SONG_RE` / `_is_song_clip` อย่าใส่คำไทยสั้น ๆ ที่ชนชื่อเพลงจริง ("ฮา", "สอน", "แกล้ง")
 - **MV จากเนื้อเพลง**: ฉากใหม่เพิ่มใน `static/mv/scenes-*.js` แล้วรัน `node scripts/mv_catalog.js`; สวิตช์ `tv.mv` ปิดเป็นค่าเริ่มต้น
@@ -72,7 +73,7 @@ python3 .claude/skills/kara-edit/kmap.py check               # หลังแ�
 - Branch หลักคือ `main` งานใหม่ทำใน branch แยกแล้ว merge แบบ `--ff-only`
 - **ห้าม commit หรือ push เองถ้าเจ้าของไม่ได้สั่ง**
 - งานเสร็จแล้วแต่ยังไม่ได้ merge เข้าโฟลเดอร์ที่เซิร์ฟเวอร์รันอยู่ ให้บอกชัด ๆ ว่า "ยังไม่ขึ้นเซิร์ฟเวอร์จริง" แล้วถามว่าจะ merge ไหม
-- ไฟล์ที่ห้ามเข้า git (มีใน `.gitignore` แล้ว): `songs/`, `.cache/`, `.venv/`, `.studio.json`, `history.json`, `combos.json`, `.chrome-player/`
+- ไฟล์ที่ห้ามเข้า git (มีใน `.gitignore` แล้ว): `songs/`, `.cache/`, `.venv/`, `.studio.json`, `history.json`, `combos.json`, `rooms.json`, `.chrome-player/`
 
 ## ตัวแยกเสียง
 

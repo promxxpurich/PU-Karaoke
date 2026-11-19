@@ -42,6 +42,9 @@
  header .st{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);
    padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
  header .st .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+ /* 🚪 ชื่อห้อง (เฉพาะรีโมทของห้องเพิ่มเติม /r/<รหัส>) */
+ header .rmchip{margin-left:8px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;
+   background:rgba(124,92,255,.18);color:#d9cfff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
  body.off header .st .dot{background:var(--accent);animation:blink 1s infinite}
  @keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
 
@@ -391,6 +394,7 @@
 
 <header>
   <div class="logo"><span class="mk">🎤</span><span><b>Purich</b> Karaoke</span></div>
+  <span class="rmchip" id="roomchip" hidden></span>
   <span class="st"><span class="dot"></span><span id="ststr">เชื่อมต่อแล้ว</span></span>
 </header>
 
@@ -1727,21 +1731,28 @@ function onMessage(ev){
   const st = JSON.parse(ev.data);
   if(st.type === 'history'){ S.hist = st.items||[]; renderHist(); return; }
   if(st.type === 'added'){ onAdded(st); return; }     // ต้องดักก่อน ไม่งั้นไปทับ S.st
+  if(st.type === 'roomgone'){ roomGone = true; document.body.classList.add('off'); setText($('#ststr'),'ห้องนี้ปิดแล้ว'); return; }
   if(st.type && st.type !== 'state') return;
   S.st = st; S.stAt = Date.now();
+  const rc = $('#roomchip'), rn = st.room && st.room.id !== 'main' ? st.room.name : '';
+  if(rc.textContent !== rn){ rc.textContent = rn; rc.hidden = !rn; }
   if(st.archiveRev !== S.archiveRev){ S.archiveRev = st.archiveRev; loadRecs(); }
   schedule(st);
 }
+// 🚪 รีโมทของห้องเพิ่มเติมเปิดที่ /r/<รหัส> -> ต่อเข้าห้องนั้น
+const ROOM_KEY = (location.pathname.match(/^\/r\/([^/]+)/) || [])[1] || '';
+let roomGone = false;
 function connect(){
   if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; }
-  if(ws && ws.readyState <= 1) return;             // กำลังต่อ/ต่ออยู่แล้ว
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);   // ผ่าน Cloudflare (https) ต้องเป็น wss
+  if(roomGone || (ws && ws.readyState <= 1)) return;   // ห้องปิดแล้ว / กำลังต่อ/ต่ออยู่แล้ว
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${ROOM_KEY ? '?r=' + encodeURIComponent(ROOM_KEY) : ''}`);   // ผ่าน Cloudflare (https) ต้องเป็น wss
   ws.onmessage = onMessage;
   ws.onopen = ()=>{ retry=1500; document.body.classList.remove('off');
                     setText($('#ststr'),'เชื่อมต่อแล้ว');
                     while(sendQ.length && send(sendQ[0])) sendQ.shift();
                     loadRecs(); if(S.sheet==='hist') send({action:'history'}); };
-  ws.onclose = ()=>{ document.body.classList.add('off'); setText($('#ststr'),'กำลังเชื่อมต่อ…');
+  ws.onclose = ()=>{ if(roomGone) return;
+                     document.body.classList.add('off'); setText($('#ststr'),'กำลังเชื่อมต่อ…');
                      retryTimer = setTimeout(connect, retry); retry = Math.min(retry*1.5, 6000); };
   ws.onerror = ()=>{ try{ ws.close(); }catch(e){} };
 }

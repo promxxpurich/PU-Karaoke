@@ -142,6 +142,7 @@ def _song_dir(vid: str) -> Path:
 HISTORY_FILE = BASE / "history.json"   # ประวัติเพลงที่เคยเพิ่ม (ทุกมือถือในห้อง)
 TV_FILE = BASE / "tv.json"             # ตั้งค่าหน้าจอหลัก (ตั้งจาก Studio เท่านั้น)
 TV_DIR = BASE / ".tv"                  # รูปมุมขวาบนของจอหลัก (logo.png)
+ROOMS_FILE = BASE / "rooms.json"       # 🚪 ห้องเพิ่มเติม (โหมดหลายห้อง) ตั้งจากแอป Mac — ไม่เข้า git (มีรหัสลิงก์)
 COMBOS_FILE = BASE / "combos.json"     # 🎬 คอมโบ (ชุดเพลงที่ตัดจุดเริ่ม/จบไว้เอง) — จัดใน Studio แท็บ ✂️
 HISTORY_MAX = 200
 
@@ -393,8 +394,9 @@ async def _lifespan(_app: FastAPI):
             try:
                 async with room.lock:
                     await _reprioritize()
-                    if await _autoplay_fill():     # จอว่างแต่เปิดสุ่มไว้ (เช่น เปิดไว้ก่อนจอหลักต่อเข้ามา)
-                        await room.broadcast()
+                    for rm in _all_rooms():        # จอว่างแต่เปิดสุ่มไว้ (เช่น เปิดไว้ก่อนจอหลักต่อเข้ามา)
+                        if await _autoplay_fill(rm):
+                            await rm.broadcast()
                     await _lyr_watch()             # เนื้อเพลงที่เล่นอยู่ถูกแก้จากข้างนอก -> ส่งให้จอ
                     _revideo_apply()               # คลิปใหม่ที่รอเพลงจบ
                 _src_warm_tick()
@@ -601,8 +603,26 @@ def _ws_drop(ws: WebSocket) -> None:
     _bg(_close())
 
 
-class Room:
+class _Shared:
+    """ของที่ทุกห้องใช้ร่วมกัน — ค่าหน้าจอ (tv.json) ชุดเดียว ประวัติเพลง เลขรุ่นคลัง และ lock ตัวเดียว
+    lock ร่วมกันเพราะงานคลัง (ลบเพลง / เรียงงานเบื้องหลัง) แตะคิวทุกห้องพร้อมกัน แต่ละคำสั่งสั้นมาก ไม่ถ่วงกัน"""
+
     def __init__(self) -> None:
+        self.tv = _load_tv()              # ตั้งค่าหน้าจอหลัก (Studio)
+        self.archive_rev = 0
+        self.lock = asyncio.Lock()
+        self.history = _load_history()
+
+
+class Room:
+    """ห้องคาราโอเกะ: คิว + เพลงที่เล่นอยู่ + จอหลัก 1 จอ + รีโมทของห้อง
+    ห้องหลัก (main) คือของเดิม · ห้องเพิ่มเติม (โหมดหลายห้อง) มีรหัสลิงก์จอ /tv/<tv_key> และรีโมท /r/<r_key> ของตัวเอง"""
+
+    def __init__(self, rid: str = "main", name: str = "ห้องหลัก", tv_key: str = "", r_key: str = "",
+                 net: str = "lan", shared: "_Shared | None" = None) -> None:
+        self.rid, self.name, self.tv_key, self.r_key, self.net = rid, name, tv_key, r_key, net
+        self.shared = shared or _Shared()
+        self.lyr_told: tuple | None = None   # ชุดเนื้อที่จอห้องนี้ได้รับล่าสุด (ดู _lyr_watch)
         self.queue: list[dict[str, Any]] = []
         self.current: dict[str, Any] | None = None
         self.playing = False
@@ -611,8 +631,6 @@ class Room:
         self.lyr_mode = "karaoke"         # รูปแบบการขึ้นเนื้อเพลงบนจอ — ค่าระดับห้อง เหมือน mix (เริ่มต้น = ไล่สีตามที่ร้อง)
         self.autoplay = False             # คิวหมดแล้วสุ่มเพลงจากคลังมาเล่นต่อ (ตั้งจากรีโมท)
         self.auto_recent: list[str] = []  # เพลงที่เพิ่งสุ่มไป กันสุ่มซ้ำเร็วเกิน
-        self.tv = _load_tv()              # ตั้งค่าหน้าจอหลัก (Studio)
-        self.archive_rev = 0
         self.player_id: str | None = None
         self.pos = 0.0
         self.pos_at = time.monotonic()
@@ -620,8 +638,16 @@ class Room:
         self.fade_token = 0               # งานเฟดที่ค้างอยู่ — เลขไม่ตรง = ถูกแทน/ยกเลิกแล้ว
         self.seek_token = 0               # ⏩ ข้ามอินโทร: จอ seek ไป position เมื่อเลขเปลี่ยน
         self.clients: set[WebSocket] = set()
-        self.lock = asyncio.Lock()
-        self.history = _load_history()
+
+    # ของร่วมทุกห้อง: room.tv = ... / room.archive_rev += 1 ที่มีอยู่ทั่วไฟล์ยังใช้ได้เหมือนเดิม
+    tv = property(lambda self: self.shared.tv, lambda self, v: setattr(self.shared, "tv", v))
+    archive_rev = property(lambda self: self.shared.archive_rev, lambda self, v: setattr(self.shared, "archive_rev", v))
+    history = property(lambda self: self.shared.history, lambda self, v: setattr(self.shared, "history", v))
+    lock = property(lambda self: self.shared.lock)
+
+    @property
+    def is_main(self) -> bool:
+        return self.rid == "main"
 
     def position(self) -> float:
         """ตำแหน่งเพลงตอนนี้ — เดินต่อจากค่าที่จอหลักรายงานล่าสุดถ้ากำลังเล่นอยู่"""
@@ -635,7 +661,7 @@ class Room:
         # เติมสถานะแยกเสียงล่าสุดลงทุก item ก่อนส่ง (แหล่งความจริงเดียวคือ _sep_state + ไฟล์บนดิสก์)
         for it in ([self.current] if self.current else []) + self.queue:
             _dl_fields(it)
-            _sep_fields(it)
+            _sep_fields(it, self.mix)
             _lyr_fields(it)
             _fix_fields(it)      # ต้องท้ายสุด: อ่านผลของสามตัวบน
         if self.current:
@@ -657,12 +683,18 @@ class Room:
             "seekToken": self.seek_token,
             "combos": sum(1 for c in _combos() if c["items"]),   # รีโมทโชว์การ์ด 🎬 เมื่อมีคอมโบ
             "baseUrl": base_url(),
+            "room": {"id": self.rid, "name": self.name},
+            "remotePath": "/r" if self.is_main else f"/r/{self.r_key}",   # QR บนจอชี้รีโมทของห้องนี้
         }
 
     async def broadcast(self) -> None:
-        global _lyr_told
-        _lyr_told = _lyr_sig(self.current)    # จับก่อนสร้าง state: ไฟล์เปลี่ยนระหว่างนี้ = ส่งซ้ำอีกรอบ ไม่ใช่ตกหล่น
+        self.lyr_told = _lyr_sig(self.current)    # จับก่อนสร้าง state: ไฟล์เปลี่ยนระหว่างนี้ = ส่งซ้ำอีกรอบ ไม่ใช่ตกหล่น
         await self.send_all(json.dumps(self.state()))
+        # งานเบื้องหลัง (โหลด/แยกเสียง/หาเนื้อ/Studio) เรียก room.broadcast() ของห้องหลัก
+        # -> ส่งต่อให้ทุกห้องเห็นสถานะคลังล่าสุด · คำสั่งจากห้องเพิ่มเติมส่งเฉพาะห้องตัวเอง
+        if self.is_main:
+            for rm in _extra_rooms():
+                await rm.broadcast()
 
     async def send_all(self, msg: str) -> None:
         # ส่งพร้อมกันทุกเครื่อง แต่ละเครื่องมีเพดานเวลา — เครื่องเดียวช้าต้องไม่ถ่วงทั้งห้อง
@@ -718,9 +750,70 @@ class Room:
 
 room = Room()
 
+# ===== 🚪 โหมดหลายห้อง (ตั้งจากแอป Mac) =====
+# ปิด = เหมือนเดิมทุกอย่าง (มีแต่ห้องหลัก) · เปิด = แต่ละห้องมีจอ คิว รีโมท และ QR ของตัวเอง ใช้คลังเพลงและค่าหน้าจอชุดเดียวกัน
+_KEY_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
+_rooms_on = False
+_extra: dict[str, Room] = {}          # rid -> ห้องเพิ่มเติม (เก็บไว้แม้ปิดโหมด เปิดใหม่ลิงก์เดิมใช้ต่อได้)
+
+
+def _new_key(n: int = 6) -> str:
+    return "".join(secrets.choice(_KEY_CHARS) for _ in range(n))
+
+
+def _all_rooms() -> list[Room]:
+    return [room, *_extra.values()] if _rooms_on else [room]
+
+
+def _extra_rooms() -> list[Room]:
+    return list(_extra.values()) if _rooms_on else []
+
+
+def _key_eq(a: Any, b: str) -> bool:
+    return isinstance(a, str) and bool(a) and bool(b) and hmac.compare_digest(a.lower(), b.lower())
+
+
+def _room_by_tv(key: Any) -> Room | None:
+    return next((rm for rm in _extra_rooms() if _key_eq(key, rm.tv_key)), None)
+
+
+def _room_by_r(key: Any) -> Room | None:
+    return next((rm for rm in _extra_rooms() if _key_eq(key, rm.r_key)), None)
+
+
+def _load_rooms() -> None:
+    global _rooms_on
+    try:
+        d = json.loads(ROOMS_FILE.read_text("utf-8"))
+    except Exception:
+        return
+    _rooms_on = bool(d.get("on"))
+    for r in d.get("rooms") or []:
+        try:
+            rid, tv, rk = str(r["id"]), str(r["tv"]), str(r["r"])
+        except Exception:
+            continue
+        if re.fullmatch(r"[a-z0-9]{3,12}", rid) and re.fullmatch(r"[a-z0-9]{4,16}", tv) and re.fullmatch(r"[a-z0-9]{4,16}", rk):
+            _extra[rid] = Room(rid, " ".join(str(r.get("name") or "").split())[:30] or "ห้อง", tv, rk,
+                               "pub" if r.get("net") == "pub" else "lan", shared=room.shared)
+
+
+def _save_rooms() -> None:
+    _write_json_atomic(ROOMS_FILE, {"on": _rooms_on, "rooms": [
+        {"id": rm.rid, "name": rm.name, "tv": rm.tv_key, "r": rm.r_key, "net": rm.net} for rm in _extra.values()]})
+
+
+_load_rooms()
+
+
+async def _kick_room(rm: Room) -> None:
+    """ลบห้อง / ปิดโหมด / เปลี่ยนลิงก์ -> จอและรีโมทของห้องนั้นหลุด และขึ้นว่าห้องปิดแล้ว (ไม่ย้ายไปห้องหลัก)"""
+    for ws in list(rm.clients):
+        await _ws_send(ws, json.dumps({"type": "roomgone"}))
+        _ws_drop(ws)
+
 # เนื้อของเพลงที่กำลังเล่นซึ่งเปลี่ยนจากนอกงานของเซิร์ฟเวอร์ (รัน gen_lyrics เอง, แก้ไฟล์มือ, _drop_tail_junk ตอนบูต)
-# ไม่มีใคร broadcast -> จอค้างเนื้อชุดเก่า/ไม่มีเนื้อ · watchdog เทียบกับชุดที่จอได้รับล่าสุดแล้วส่งให้
-_lyr_told: tuple | None = None
+# ไม่มีใคร broadcast -> จอค้างเนื้อชุดเก่า/ไม่มีเนื้อ · watchdog เทียบกับชุดที่จอได้รับล่าสุดแล้วส่งให้ (Room.lyr_told)
 
 
 def _lyr_sig(item: dict | None) -> tuple | None:
@@ -739,11 +832,14 @@ def _lyr_sig(item: dict | None) -> tuple | None:
 
 async def _lyr_watch() -> bool:
     """เนื้อ/เวลารายคำ/offset ของเพลงที่กำลังเล่นต่างจากที่จอได้รับล่าสุด -> broadcast (คืน True ถ้าส่ง)"""
-    sig = _lyr_sig(room.current)
-    if sig is None or sig == _lyr_told:
-        return False
-    await room.broadcast()
-    return True
+    sent = False
+    for rm in _all_rooms():
+        sig = _lyr_sig(rm.current)
+        if sig is None or sig == rm.lyr_told:
+            continue
+        await rm.broadcast()
+        sent = True
+    return sent
 
 
 def _jobs_rev() -> str:
@@ -768,12 +864,13 @@ def _prio_map() -> dict[str, int]:
     """videoId -> อันดับ: 0 = เพลงที่เล่นอยู่, 1..N = ตำแหน่งในคิว
     สร้างใหม่ทุกครั้งที่หยิบงาน — ห้ามแคช เพราะคิวเปลี่ยนได้ทุกวินาที"""
     m: dict[str, int] = {}
-    cur = room.current or {}
-    if cur.get("videoId"):
-        m[cur["videoId"]] = 0
-    for i, q in enumerate(room.queue):
-        if q.get("videoId"):
-            m.setdefault(q["videoId"], i + 1)      # เพลงซ้ำ -> ยึดตำแหน่งแรกสุด
+    for rm in _all_rooms():                        # หลายห้อง: เพลงที่ใกล้ได้เล่นที่สุดในห้องไหนก็ตาม = อันดับนั้น
+        cur = rm.current or {}
+        if cur.get("videoId"):
+            m[cur["videoId"]] = 0
+        for i, q in enumerate(rm.queue):
+            if q.get("videoId") and m.get(q["videoId"], _BACKLOG) > i + 1:
+                m[q["videoId"]] = i + 1            # เพลงซ้ำ -> ยึดตำแหน่งแรกสุด
     return m
 
 
@@ -1128,7 +1225,7 @@ def _probe_video(f: Path) -> dict | None:
 
 
 def _song_on_screen(vid: str) -> bool:
-    return (room.current or {}).get("videoId") == vid
+    return any((rm.current or {}).get("videoId") == vid for rm in _all_rooms())
 
 
 REVIDEO_READY = "_revideo.ready.mp4"
@@ -1981,7 +2078,7 @@ def _lyr_fields(item: dict) -> None:
         item["lyrError"] = st["error"]
 
 
-def _sep_fields(item: dict) -> None:
+def _sep_fields(item: dict, mix: dict | None = None) -> None:
     """เติม sepStatus/sepError/stems ลงใน item ตามสถานะล่าสุด
     sepStatus: na | queued | separating | ready | failed"""
     vid = item.get("videoId")
@@ -1997,7 +2094,7 @@ def _sep_fields(item: dict) -> None:
                          "noVocals": f"/song/{vid}/no_vocals.m4a"}
         item.pop("stemsKey", None)
         item.pop("keyStatus", None)
-        k = int(room.mix.get("key") or 0)
+        k = int((mix or room.mix).get("key") or 0)
         if k:                                # คีย์ของห้อง ≠ 0: มีไฟล์เลื่อนคีย์แล้ว -> ส่ง URL ให้จอ ไม่งั้นบอกสถานะงาน
             if _key_ready(vid, k):
                 item["stemsKey"] = {"key": k, "vocals": f"/song/{vid}/vocals.k{k:+d}.m4a",
@@ -2070,7 +2167,9 @@ def _make_key(vid: str, k: int) -> str:
 async def _key_worker() -> None:
     while True:
         vid, k = await _key_queue.get()
-        superseded = room.current and room.current.get("videoId") == vid and int(room.mix.get("key") or 0) != k
+        # ทุกห้องที่เล่นเพลงนี้อยู่เลิกใช้คีย์นี้แล้ว = ไม่ต้องทำ (กด +1 +1 ติดกัน)
+        on = [rm for rm in _all_rooms() if (rm.current or {}).get("videoId") == vid]
+        superseded = bool(on) and all(int(rm.mix.get("key") or 0) != k for rm in on)
         if k == 0 or _key_ready(vid, k) or not _has_stems(vid) or superseded:
             if _key_state.get(vid, {}).get("key") == k:       # กด +1 +1 ติดกัน: งาน +1 ถูกแซง ไม่ต้องทำ
                 _key_state.pop(vid, None)
@@ -2994,16 +3093,17 @@ def _mark_ready_if_archived(item: dict) -> bool:
 AUTO_SINGER = "🔀 สุ่มอัตโนมัติ"        # ป้ายคนร้องของเพลงที่ระบบสุ่มมาเอง
 
 
-def _autoplay_pick() -> dict[str, Any] | None:
+def _autoplay_pick(rm: "Room | None" = None) -> dict[str, Any] | None:
     """สุ่มเพลงจากคลัง (เกณฑ์เดียวกับ /api/archive: มี video.mp4) เลี่ยงเพลงที่เพิ่งสุ่มไป"""
     vids = [v for v, d in _dir_index().items() if (d / "video.mp4").is_file()]
     if not vids:
         return None
-    pool = [v for v in vids if v not in room.auto_recent] or vids
+    rm = rm or room
+    pool = [v for v in vids if v not in rm.auto_recent] or vids
     vid = random.choice(pool)
-    room.auto_recent.append(vid)
+    rm.auto_recent.append(vid)
     keep = min(20, len(vids) // 2)
-    del room.auto_recent[:max(0, len(room.auto_recent) - keep)]
+    del rm.auto_recent[:max(0, len(rm.auto_recent) - keep)]
     return {
         "source": "yt",
         "videoId": vid,
@@ -3016,15 +3116,16 @@ def _autoplay_pick() -> dict[str, Any] | None:
     }
 
 
-async def _autoplay_fill() -> bool:
+async def _autoplay_fill(rm: "Room | None" = None) -> bool:
     """จอว่าง + เปิดสุ่มไว้ -> หยิบเพลงจากคลังมาเล่นทันที (เรียกภายใต้ room.lock)
     ไม่ลงประวัติ "ใครร้องอะไร" และไม่นับ plays — เป็นเพลงที่ระบบเปิดเอง ไม่ใช่คนสั่ง"""
-    if not room.autoplay or room.current is not None or room.queue:
+    rm = rm or room
+    if not rm.autoplay or rm.current is not None or rm.queue:
         return False
-    it = _autoplay_pick()
+    it = _autoplay_pick(rm)
     if not it:
         return False
-    room.add(it)                      # current ว่างอยู่ add() จะ next() ให้เอง
+    rm.add(it)                      # current ว่างอยู่ add() จะ next() ให้เอง
     _mark_ready_if_archived(it)
     await _enqueue_sep(it["videoId"])   # ส่วนใหญ่มีอยู่แล้ว = no-op
     await _enqueue_lyr(it["videoId"])
@@ -3037,7 +3138,7 @@ async def _reprioritize() -> None:
 
     การกวาดห้องตรงนี้มีไว้ดึงเพลงที่ยัง "ไม่เคย" เข้าคิวงานเข้ามาเท่านั้น
     ตัวที่อยู่ใน _Pending แล้วเลื่อนอันดับเองอัตโนมัติ เพราะ best() อ่าน _prio_map() สดทุกครั้ง"""
-    for it in ([room.current] if room.current else []) + room.queue:
+    for it in [x for rm in _all_rooms() for x in ([rm.current] if rm.current else []) + rm.queue]:
         vid = it.get("videoId")
         if it.get("source") != "yt" or not vid:
             continue
@@ -3335,9 +3436,9 @@ def _app_guard(request: Request) -> None:
         raise HTTPException(status_code=404)
 
 
-def _tv_screen() -> dict:
+def _tv_screen(rm: "Room | None" = None) -> dict:
     """จอหลักที่ต่ออยู่ตอนนี้: here = เปิดบนเครื่องนี้, device = ชื่ออุปกรณ์ที่จอส่งมา (เช่น iPad)"""
-    for c in list(room.clients):
+    for c in list((rm or room).clients):
         if getattr(c, "_is_player", False):
             return {"connected": True, "here": bool(getattr(c, "_tv_here", False)),
                     "device": getattr(c, "_tv_dev", "") or ""}
@@ -3352,7 +3453,67 @@ def _app_state() -> dict:
     return {"serving": _app_serving, "playing": bool(cur), "title": (cur or {}).get("title") or "",
             "remoteUrl": f"{url}/r", "tvUrl": f"{lan_url()}/tv/{cfg['tv']}",
             "tvPublicUrl": f"{cfg['publicUrl']}/tv/{cfg['tv']}" if cfg["publicUrl"] else "",
-            "publicUrl": cfg["publicUrl"], "tv": _tv_screen()}
+            "publicUrl": cfg["publicUrl"], "tv": _tv_screen(), "rooms": _rooms_state()}
+
+
+def _rooms_state() -> dict:
+    lan, pub = lan_url(), _studio_cfg()["publicUrl"]
+    out = []
+    for rm in _extra.values():
+        cur = rm.current or {}
+        out.append({"id": rm.rid, "name": rm.name, "net": rm.net,
+                    "tvUrl": f"{lan}/tv/{rm.tv_key}", "remoteUrl": f"{lan}/r/{rm.r_key}",
+                    "tvPublicUrl": f"{pub}/tv/{rm.tv_key}" if pub else "",
+                    "remotePublicUrl": f"{pub}/r/{rm.r_key}" if pub else "",
+                    "tv": _tv_screen(rm), "title": cur.get("title") or "", "singer": cur.get("singer") or "",
+                    "queue": len(rm.queue), "guests": sum(1 for c in rm.clients if not getattr(c, "_is_player", False))})
+    return {"on": _rooms_on, "list": out, "max": ROOMS_MAX}
+
+
+ROOMS_MAX = 6          # กันเครื่องร้อน: แต่ละห้องดึงงานแยกเสียง/หาเนื้อของเพลงในคิวตัวเอง
+
+
+@app.post("/api/app/rooms")
+async def app_rooms(request: Request):
+    """🚪 จัดการห้องจากแอป: op = mode(on) / add(name) / del(id) / rename(id,name) / net(id,net) / rekey(id)"""
+    global _rooms_on
+    _app_guard(request)
+    body = await request.json()
+    op = body.get("op")
+    rm = _extra.get(str(body.get("id") or ""))
+    name = " ".join(str(body.get("name") or "").split())[:30]
+    async with room.lock:
+        if op == "mode":
+            _rooms_on = bool(body.get("on"))
+            if not _rooms_on:
+                for r in _extra.values():
+                    await _kick_room(r)
+        elif op == "add":
+            if len(_extra) >= ROOMS_MAX:
+                raise HTTPException(status_code=400, detail=f"มีได้ไม่เกิน {ROOMS_MAX} ห้อง")
+            rid = _new_key(5)
+            while rid in _extra or rid == "main":
+                rid = _new_key(5)
+            _extra[rid] = Room(rid, name or f"ห้อง {len(_extra) + 2}", _new_key(), _new_key(), shared=room.shared)
+        elif rm is None:
+            raise HTTPException(status_code=404, detail="ไม่พบห้องนี้")
+        elif op == "del":
+            await _kick_room(rm)
+            del _extra[rm.rid]
+        elif op == "rename":
+            rm.name = name or rm.name
+        elif op == "net":
+            rm.net = "pub" if body.get("net") == "pub" else "lan"
+        elif op == "rekey":                 # ลิงก์หลุดไปถึงคนที่ไม่ควรได้ -> สุ่มใหม่ ลิงก์เก่าใช้ไม่ได้ทันที
+            await _kick_room(rm)
+            rm.tv_key, rm.r_key = _new_key(), _new_key()
+        else:
+            raise HTTPException(status_code=400, detail="คำสั่งไม่รู้จัก")
+        await asyncio.to_thread(_save_rooms)
+        await _reprioritize()
+    if rm is not None and op in ("rename",):
+        await rm.broadcast()
+    return _app_state()
 
 
 @app.get("/api/app/state")
@@ -3505,7 +3666,7 @@ def _swipe_yt(q: str) -> list[dict]:
 
 
 def _swipe_pick(seen: set[str], n: int) -> dict:
-    busy = {it.get("videoId") for it in ([room.current] if room.current else []) + room.queue}
+    busy = {it.get("videoId") for rm in _all_rooms() for it in ([rm.current] if rm.current else []) + rm.queue}
     plays: dict[str, int] = {}
     for e in room.history:
         v = e.get("videoId")
@@ -3726,9 +3887,19 @@ def tv_logo():
     return FileResponse(f, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
+def _req_base(request: Request) -> str:
+    """ลิงก์ที่เครื่องนี้ใช้เปิดเข้ามา (จอที่บ้านเพื่อน = ลิงก์นอกบ้าน, จอใน Wi-Fi = IP ในบ้าน)
+    เปิดจากเครื่องที่รันเซิร์ฟเวอร์เอง (localhost) แขกใช้ไม่ได้ -> ใช้ลิงก์ปกติ"""
+    host = request.headers.get("host") or ""
+    if not host or _host_name(host) in ("localhost", "127.0.0.1", "::1"):
+        return base_url()
+    return f"{request.url.scheme}://{host}"
+
+
 @app.get("/qr.png")
-def qr_png():
-    img = qrcode.make(f"{base_url()}/r")
+def qr_png(request: Request, p: str = ""):
+    rm = _room_by_r(p[3:]) if p.startswith("/r/") else None
+    img = qrcode.make(f"{_req_base(request)}/r/{rm.r_key}" if rm else f"{base_url()}/r")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     buf.seek(0)
@@ -3740,7 +3911,16 @@ def tv_qr_png(request: Request):
     """QR ลิงก์จอหลัก (มีรหัสลับ) ให้ iPad สแกนจากหน้าแอป — เฉพาะเครื่องที่รันเซิร์ฟเวอร์เท่านั้น"""
     if not _is_local(request.client.host if request.client else None):
         return JSONResponse({"error": "not found"}, 404)
-    img = qrcode.make(f"{lan_url()}/tv/{_studio_cfg()['tv']}")
+    # ?room=<id>&kind=tv|r&net=lan|pub = QR ของห้องเพิ่มเติม (ลิงก์จอ / ลิงก์รีโมท, ในบ้าน / นอกบ้าน)
+    q = request.query_params
+    rm = _extra.get(q.get("room") or "")
+    pub = _studio_cfg()["publicUrl"]
+    base = pub if (q.get("net") == "pub" and pub) else lan_url()
+    if rm:
+        url = f"{base}/r/{rm.r_key}" if q.get("kind") == "r" else f"{base}/tv/{rm.tv_key}"
+    else:
+        url = f"{lan_url()}/tv/{_studio_cfg()['tv']}"
+    img = qrcode.make(url)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     buf.seek(0)
@@ -3773,7 +3953,7 @@ def tv_player_page(key: str):
     """ลิงก์จอหลักที่เปิดจากเครื่องไหนก็ได้ในวงแลน (เช่นทีวี) — ต้องมีรหัสใน .studio.json
     ไม่งั้นมือถือแขกคนไหนก็ยึดจอหลักได้ (จอใหม่ชนะเสมอ)"""
     from fastapi.responses import RedirectResponse
-    if not _tv_key_ok(key):
+    if not _tv_key_ok(key) and not _room_by_tv(key):
         return RedirectResponse("/r", status_code=307)
     return HTMLResponse((BASE / "static" / "player.html").read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-store"})
@@ -3787,6 +3967,15 @@ def _tv_key_ok(key: Any) -> bool:
 def remote_page():
     return HTMLResponse((BASE / "static" / "remote.html").read_text(encoding="utf-8"),
                         headers={"Cache-Control": "no-store"})
+
+
+@app.get("/r/{key}", response_class=HTMLResponse)
+def room_remote_page(key: str):
+    """🚪 รีโมทของห้องเพิ่มเติม — หน้าเดียวกับ /r แต่ต่อ websocket เข้าห้องตามรหัส (ห้องปิดแล้ว = ไปรีโมทห้องหลัก)"""
+    from fastapi.responses import RedirectResponse
+    if not _room_by_r(key):
+        return RedirectResponse("/r", status_code=307)
+    return remote_page()
 
 
 # ===== Studio: แก้เนื้อ / ปรับเวลาซับ / ดูสถานะและซ่อมทุกเพลงในเครื่อง =====
@@ -4516,7 +4705,7 @@ async def studio_queue_clip(qid: str, request: Request):
     _studio_guard(request)
     body = await request.json()
     async with room.lock:
-        it = room.find(qid)
+        it = next((x for rm in _all_rooms() if (x := rm.find(qid))), None)
         if not it or not it.get("combo"):
             raise HTTPException(status_code=404, detail="ไม่พบเพลงคอมโบนี้ในคิว")
         t = _clean_clip(body, _dur_of(it.get("videoId") or ""))
@@ -5644,7 +5833,7 @@ def _src_warm_tick() -> None:
     if _src_warm_task and not _src_warm_task.done():
         return
     now = time.time()
-    for it in [room.current] + room.queue[:SRC_WARM_AHEAD]:
+    for it in [x for rm in _all_rooms() for x in [rm.current] + rm.queue[:SRC_WARM_AHEAD]]:
         vid = (it or {}).get("videoId")
         if not vid or not _vid_ok(vid) or not _song_dir(vid).is_dir() or not _audio_for(vid):
             continue
@@ -6541,11 +6730,13 @@ async def studio_delete(vid: str, request: Request, edits: int = 0):
     if not _in_archive(d):
         raise HTTPException(status_code=400, detail="โฟลเดอร์เพลงอยู่นอกคลัง — ไม่ลบ")
     async with room.lock:
-        if room.current and room.current.get("videoId") == vid:
+        if _song_on_screen(vid):
             raise HTTPException(status_code=409, detail="เพลงนี้กำลังเล่นอยู่ — ข้ามเพลงก่อนแล้วค่อยลบ")
-        n_q = sum(1 for q in room.queue if q.get("videoId") == vid)
-        room.queue = [q for q in room.queue if q.get("videoId") != vid]
-        room.auto_recent = [v for v in room.auto_recent if v != vid]
+        n_q = 0
+        for rm in _all_rooms():
+            n_q += sum(1 for q in rm.queue if q.get("videoId") == vid)
+            rm.queue = [q for q in rm.queue if q.get("videoId") != vid]
+            rm.auto_recent = [v for v in rm.auto_recent if v != vid]
     async with _act_locks.setdefault(vid, asyncio.Lock()):
         # งานเบื้องหลังของเพลงนี้ที่กำลังรัน (demucs/whisper/yt-dlp) ต้องตายก่อน ไม่งั้นเขียนไฟล์กลับลงโฟลเดอร์ที่ลบไปแล้ว
         with _children_lock:
@@ -6605,20 +6796,21 @@ def _thumb_for(vid: str, thumb: Any) -> str:
     return f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"
 
 
-def _targets_current(msg: dict) -> bool:
+def _targets_current(msg: dict, rm: "Room | None" = None) -> bool:
     """คำสั่งที่เลื่อนเพลง (ended/next) หมายถึงเพลงที่เล่นอยู่จริงไหม
     ไม่มี id = ไคลเอนต์รุ่นเก่า -> ยอมไว้ก่อน (รีสตาร์ทเซิร์ฟเวอร์แล้วจอ/มือถือต่อใหม่ แต่ยังรัน JS ชุดเดิมจนกว่าจะรีโหลด)
     มี id แต่ไม่ตรง = คำสั่งค้าง (ended ซ้ำ / ended มาหลังคนกดข้าม / กดข้ามรัว) -> ไม่ทำ ไม่งั้นข้ามสองเพลง"""
     if "id" not in msg:
         return True
-    cur = room.current or {}
+    cur = (rm or room).current or {}
     return msg.get("id") is not None and msg.get("id") == cur.get("id")
 
 
 async def _queue_yt(vid: str, title: str, thumb: str, singer: str,
-                    extra: dict | None = None) -> dict:
+                    extra: dict | None = None, rm: "Room | None" = None) -> dict:
     """เพลง YouTube เข้าคิว + สั่งโหลด/แยกเสียง/หาเนื้อ (ใช้ร่วมกันระหว่าง add กับ addcombo) — เรียกภายใต้ room.lock"""
-    room.add({
+    rm = rm or room
+    rm.add({
         "source": "yt",
         "videoId": vid,
         "title": title,
@@ -6628,7 +6820,7 @@ async def _queue_yt(vid: str, title: str, thumb: str, singer: str,
         "dlError": "",
         **(extra or {}),
     })
-    it = room.queue[-1] if room.queue else room.current
+    it = rm.queue[-1] if rm.queue else rm.current
     now = time.monotonic()
     for k in [k for k, t in _added_at.items() if now - t > 3600]:
         del _added_at[k]
@@ -6658,41 +6850,45 @@ def _history_add(it: dict) -> None:
     del room.history[HISTORY_MAX:]
 
 
-def _playnow(item_id: Any) -> bool:
-    for i, q in enumerate(room.queue):
+def _playnow(item_id: Any, rm: "Room | None" = None) -> bool:
+    rm = rm or room
+    for i, q in enumerate(rm.queue):
         if q["id"] == item_id:
-            room.queue.insert(0, room.queue.pop(i))
-            room.next()
+            rm.queue.insert(0, rm.queue.pop(i))
+            rm.next()
             return True
     return False
 
 
-def _begin_fade(cmd: tuple[str, Any]) -> bool:
+def _begin_fade(cmd: tuple[str, Any], rm: "Room | None" = None) -> bool:
     """กดข้าม/เล่นเลย -> จอค่อย ๆ ดำ + เสียงเบาก่อน แล้วค่อยเปลี่ยนเพลงจริงใน _finish_fade
     คืน False = เปลี่ยนทันทีแบบเดิม (ปิดเฟด / ห้องหยุดอยู่ / กดซ้ำระหว่างเฟด)"""
-    cur = room.current
-    if not cur or not room.playing or room.fading == cur.get("id"):
+    rm = rm or room
+    cur = rm.current
+    if not cur or not rm.playing or rm.fading == cur.get("id"):
         return False
-    sec = _fade_out_sec(cur, room.tv)
+    sec = _fade_out_sec(cur, rm.tv)
     if sec <= 0:
         return False
-    room.fading = cur.get("id")
-    room.fade_token += 1
-    _bg(_finish_fade(cur.get("id"), room.fade_token, cmd, sec))
+    rm.fading = cur.get("id")
+    rm.fade_token += 1
+    _bg(_finish_fade(cur.get("id"), rm.fade_token, cmd, sec, rm))
     return True
 
 
-async def _finish_fade(item_id: str, token: int, cmd: tuple[str, Any], sec: float) -> None:
+async def _finish_fade(item_id: str, token: int, cmd: tuple[str, Any], sec: float,
+                       rm: "Room | None" = None) -> None:
+    rm = rm or room
     await asyncio.sleep(sec)               # รอนอก lock — ห้ามถือห้องไว้ระหว่างเฟด
-    async with room.lock:
-        if room.fade_token != token or room.fading != item_id \
-                or (room.current or {}).get("id") != item_id:
+    async with rm.lock:
+        if rm.fade_token != token or rm.fading != item_id \
+                or (rm.current or {}).get("id") != item_id:
             return                         # เปลี่ยนเพลงไปแล้ว / เริ่มใหม่ / ถูกงานใหม่แทน
-        if not (cmd[0] == "playnow" and _playnow(cmd[1])):
-            room.next()                    # เพลงที่สั่งเล่นเลยถูกลบระหว่างเฟด -> ข้ามไปเพลงถัดไปแทน (จอดำไปแล้ว)
-            await _autoplay_fill()
+        if not (cmd[0] == "playnow" and _playnow(cmd[1], rm)):
+            rm.next()                      # เพลงที่สั่งเล่นเลยถูกลบระหว่างเฟด -> ข้ามไปเพลงถัดไปแทน (จอดำไปแล้ว)
+            await _autoplay_fill(rm)
         await _reprioritize()
-        await room.broadcast()
+        await rm.broadcast()
 
 
 @app.websocket("/ws")
@@ -6702,6 +6898,17 @@ async def ws_endpoint(ws: WebSocket):
     if not _same_origin(ws.headers):
         await ws.close(code=1008)
         return
+    # ห้องของเครื่องนี้: ?tv=<รหัสจอ> หรือ ?r=<รหัสรีโมท> ของห้องเพิ่มเติม · ไม่มี/รหัสห้องหลัก = ห้องหลัก
+    # รหัสที่ไม่ตรงห้องไหนเลย (ห้องถูกลบ/ปิดโหมด) ห้ามตกไปห้องหลัก ไม่งั้นแขกห้องเก่าไปสั่งเพลงห้องหลัก
+    _q = ws.query_params
+    room = _room_by_tv(_q.get("tv")) or _room_by_r(_q.get("r"))
+    if room is None:
+        if (_q.get("tv") and not _tv_key_ok(_q.get("tv"))) or _q.get("r"):
+            await ws.accept()
+            await _ws_send(ws, json.dumps({"type": "roomgone"}))
+            await ws.close(code=4404)
+            return
+        room = globals()["room"]
     await ws.accept()
     room.clients.add(ws)
     if not await _ws_send(ws, json.dumps(room.state())):
@@ -6728,7 +6935,7 @@ async def ws_endpoint(ws: WebSocket):
                     if msg.get("role") != "player":
                         continue
                     if not _is_local(ws.client.host if ws.client else None) \
-                            and not _tv_key_ok(msg.get("tv")):
+                            and not (_key_eq(msg.get("tv"), room.tv_key) if not room.is_main else _tv_key_ok(msg.get("tv"))):
                         await _ws_send(ws, json.dumps({"type": "evicted", "why": "remote"}))
                         continue
                     room.player_id = msg.get("id")
@@ -6782,7 +6989,7 @@ async def ws_endpoint(ws: WebSocket):
                             if not _vid_ok(vid):
                                 # ต้องตรวจก่อน room.add: ค่าที่ไม่ใช่สตริงเข้าคิวแล้ว room.state() พังทุก broadcast
                                 raise ValueError(f"videoId ไม่ถูกต้อง: {str(vid)[:40]!r}")
-                            it = await _queue_yt(vid, title or vid, _thumb_for(vid, msg.get("thumb")), singer)
+                            it = await _queue_yt(vid, title or vid, _thumb_for(vid, msg.get("thumb")), singer, rm=room)
                         _history_add(it)
                         await asyncio.to_thread(_save_history)
                         # cid = แท็บรีโมทที่กด -> เครื่องนั้นเปิดหน้าสถานะเต็มจอ ส่วนจอทีวีขึ้นการ์ด
@@ -6812,16 +7019,16 @@ async def ws_endpoint(ws: WebSocket):
                             await asyncio.to_thread(_write_json_atomic, TV_FILE, room.tv)
                     elif act == "ended":
                         # ต้องมาจากจอหลักเท่านั้น: จอที่ถูกไล่ไปแล้วยังนับถอยหลัง error แล้วส่ง ended ได้
-                        if getattr(ws, "_is_player", False) and _targets_current(msg):
+                        if getattr(ws, "_is_player", False) and _targets_current(msg, room):
                             room.next()
-                            await _autoplay_fill()
+                            await _autoplay_fill(room)
                     elif act == "next":
-                        if _targets_current(msg) and not _begin_fade(("next", None)):
+                        if _targets_current(msg, room) and not _begin_fade(("next", None), room):
                             room.next()
-                            await _autoplay_fill()
+                            await _autoplay_fill(room)
                     elif act == "autoplay":
                         room.autoplay = bool(msg.get("on"))
-                        await _autoplay_fill()         # เปิดตอนจอว่าง = ขึ้นเพลงเลย
+                        await _autoplay_fill(room)     # เปิดตอนจอว่าง = ขึ้นเพลงเลย
                     elif act == "restart":
                         room.fading = None             # กดเริ่มใหม่ระหว่างเฟดออก = ยกเลิกการเปลี่ยนเพลง
                         room.fade_token += 1
@@ -6845,13 +7052,13 @@ async def ws_endpoint(ws: WebSocket):
                         # เล่นเฉพาะตอนเจอ id — กดรัวสองที ครั้งที่สองเพลงนั้นกลายเป็นเพลงที่เล่นอยู่แล้ว
                         # ของเดิมเรียก next() ทุกกรณี = ข้ามเพลงที่เพิ่งกดเล่นทิ้ง
                         pid = msg.get("id")
-                        if any(q["id"] == pid for q in room.queue) and not _begin_fade(("playnow", pid)):
-                            _playnow(pid)
+                        if any(q["id"] == pid for q in room.queue) and not _begin_fade(("playnow", pid), room):
+                            _playnow(pid, room)
                     elif act == "skipintro":
                         # ⏩ จากรีโมท: กระโดดไปก่อนท่อนแรก — กดรัว/มาช้า (พ้นอินโทรแล้ว) = ไม่ทำ
                         cur = room.current
                         ie = (cur or {}).get("introEnd")
-                        if cur and _targets_current(msg) and not room.fading and ie \
+                        if cur and _targets_current(msg, room) and not room.fading and ie \
                                 and room.position() < ie - 1:
                             room.pos = float(ie)
                             room.pos_at = time.monotonic()
@@ -6871,7 +7078,7 @@ async def ws_endpoint(ws: WebSocket):
                                 if ci.get(k) is not None:
                                     extra[q] = ci[k]
                             it = await _queue_yt(ci["videoId"], ci.get("title") or ci["videoId"],
-                                                 _thumb_for(ci["videoId"], None), singer, extra)
+                                                 _thumb_for(ci["videoId"], None), singer, extra, rm=room)
                             _history_add(it)
                             first = first or it
                         await asyncio.to_thread(_save_history)
@@ -6903,6 +7110,8 @@ async def ws_endpoint(ws: WebSocket):
                                "playnow", "fix", "autoplay", "addcombo"):
                         await _reprioritize()
                     await room.broadcast()     # คำสั่งที่ถูกเมินก็ broadcast ด้วย ให้เครื่องที่ส่งตามทัน
+                    if act in ("voices", "mv", "eq") and not room.is_main:
+                        await globals()["room"].broadcast()   # ค่าหน้าจอใช้ร่วมทุกห้อง -> ทุกจอต้องเห็น
                     if added:
                         await room.send_all(json.dumps(added))
             except WebSocketDisconnect:
