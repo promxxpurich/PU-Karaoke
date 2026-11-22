@@ -18,17 +18,23 @@
     --kara:#ff6fa6;                              /* สีตัวอักษรที่ร้องไปแล้ว (โหมดคาราโอเกะ) */
     --glass:rgba(10,10,18,.62); --line:rgba(255,255,255,.10);
     --qrscale:1;                          /* ตั้งค่าจอจาก Studio (applyTv) — ค่าเริ่มต้น = หน้าตาเดิม */
-    --qrw:calc(clamp(96px,7vw,150px) * var(--qrscale));   /* QR มุมขวาล่าง — เนื้อเพลงเว้นขอบเท่านี้ทั้งสองข้าง */
+    --qrw:calc(7vw * var(--qrscale));     /* ทีวีรุ่นเก่าที่ไม่รู้จัก clamp() — เบราว์เซอร์ปกติถูกทับด้วย @supports ข้างล่าง */   /* QR มุมขวาล่าง — เนื้อเพลงเว้นขอบเท่านี้ทั้งสองข้าง */
     --lyrcolor:#ffffff; --lyrdimc:rgba(255,255,255,.55); --lyrbga:1; --lift:0vh;
     --lyrv2:#8fe3ff; --lyrv2dim:rgba(143,227,255,.55);   /* คนร้องคนที่ 2 (👥 แยกเสียงร้อง) */
     --lyrv3:#ffd479; --lyrv3dim:rgba(255,212,121,.55);   /* คนร้องคนที่ 3 */
-    --logow:calc(clamp(90px,8vw,160px) * var(--logoscale,1));
+    --logow:calc(8vw * var(--logoscale,1));
+  }
+  @supports (width:clamp(1px,1vw,2px)){
+    :root{
+      --qrw:calc(clamp(96px,7vw,150px) * var(--qrscale));   /* QR มุมขวาล่าง — เนื้อเพลงเว้นขอบเท่านี้ทั้งสองข้าง */
+      --logow:calc(clamp(90px,8vw,160px) * var(--logoscale,1));
+    }
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden;
     font-family:"Noto Sans Thai",-apple-system,system-ui,sans-serif}
   #stage{position:relative;height:100%;background:#000}
-  #yt,#local{position:absolute;inset:0;width:100%;height:100%}
+  #yt,#local{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%}
   #local{object-fit:contain;background:#000}
 
   /* ---------- now playing (top bar) ---------- */
@@ -51,18 +57,18 @@
   /* ---------- idle ---------- */
   /* เฟดเปลี่ยนเพลง: ทับแค่วิดีโอ — ชื่อเพลง/ซับ/♪●●● ยังเห็นบนจอดำ */
   /* 🎬 MV จากเนื้อเพลง: ทับวิดีโอ (เสียงยังมาจากวิดีโอ/สเต็มเดิม) ใต้ม่านเฟด — เปิดแล้วซ่อนเนื้อแบบเดิมเพราะ MV วาดเนื้อเอง */
-  #mvc{position:absolute;inset:0;width:100%;height:100%;z-index:2;display:none;object-fit:contain;background:#000}
+  #mvc{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;z-index:2;display:none;object-fit:contain;background:#000}
   body.mv-on #mvc{display:block}
   body.mv-on #lyr{display:none!important}
-  #blackout{position:absolute;inset:0;z-index:3;background:#000;opacity:0;pointer-events:none;transition:opacity 0s linear}
+  #blackout{position:absolute;top:0;right:0;bottom:0;left:0;z-index:3;background:#000;opacity:0;pointer-events:none;transition:opacity 0s linear}
   #blackout.on{opacity:1}
-  #idle{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;
+  #idle{position:absolute;top:0;right:0;bottom:0;left:0;z-index:4;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:26px;text-align:center;padding:40px;
     background:
       radial-gradient(1100px 680px at 18% -10%,rgba(124,92,255,.38) 0%,transparent 62%),
       radial-gradient(1000px 640px at 88% 112%,rgba(255,77,141,.30) 0%,transparent 58%),
       var(--bg)}
-  #idle:before{content:"";position:absolute;inset:0;pointer-events:none;
+  #idle:before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;
     background:radial-gradient(900px 500px at 50% 50%,transparent 40%,rgba(0,0,0,.55) 100%)}
   #idle>*{position:relative}
   #idle .brand{font-size:14px;letter-spacing:.5em;color:var(--dim);text-transform:uppercase}
@@ -99,7 +105,7 @@
   #qrflo img{width:100%;display:block;border-radius:4px}
 
   /* ---------- overlays ---------- */
-  #err{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;
+  #err{position:absolute;top:0;right:0;bottom:0;left:0;z-index:8;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:16px;background:rgba(6,6,11,.94);backdrop-filter:blur(6px);text-align:center;padding:40px}
   #err .big{font-size:34px;font-weight:700}
   #err .sub{font-size:19px;color:var(--dim);max-width:70vw}
@@ -113,13 +119,13 @@
   #conn.show{display:flex}
   #conn .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:blink 1s infinite}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
-  #evicted{position:absolute;inset:0;z-index:11;display:flex;flex-direction:column;
+  #evicted{position:absolute;top:0;right:0;bottom:0;left:0;z-index:11;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:18px;cursor:pointer;text-align:center;padding:40px;
     background:rgba(6,6,11,.96);backdrop-filter:blur(8px)}
   #evicted .ic{font-size:66px}
   #evicted .big{font-size:32px;font-weight:600}
   #evicted .sub{font-size:17px;color:var(--dim);max-width:60vw}
-  #unlock{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;
+  #unlock{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;display:flex;flex-direction:column;
     align-items:center;justify-content:center;gap:18px;cursor:pointer;
     background:rgba(6,6,11,.92);backdrop-filter:blur(8px);text-align:center;padding:40px}
   #unlock .ic{font-size:66px}
@@ -166,7 +172,7 @@
 
   /* ---------- การ์ด "เพิ่มเข้าคิว" (มีคนกด ＋ จากรีโมท) ----------
      การ์ดเล็กมุมขวาบน โผล่แป๊บเดียว — ไม่บังวิดีโอกลางจอและเนื้อเพลงด้านล่าง */
-  #addcard{position:absolute;right:22px;top:22px;z-index:7;width:min(400px,40vw);
+  #addcard{position:absolute;right:22px;top:22px;z-index:7;width:40vw;max-width:400px;width:min(400px,40vw);
     display:flex;gap:12px;align-items:center;padding:10px 14px 10px 10px;border-radius:16px;
     background:rgba(12,12,22,.86);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);
     box-shadow:0 14px 40px rgba(0,0,0,.5);pointer-events:none;
@@ -204,6 +210,24 @@
   body.logo #now{padding-right:calc(26px + var(--logow) + 14px)}    /* ชื่อเพลงไม่วิ่งเข้าใต้รูป */
   #idletext{font-size:22px;font-weight:600;color:#ffd9e8;text-align:center;max-width:80vw}
   .hide{display:none!important}
+  /* เบราว์เซอร์ทีวีรุ่นเก่า (Samsung/LG ในตัว) ไม่รู้จัก gap ของ flex และ aspect-ratio — ใส่ระยะห่างแทน
+     เบราว์เซอร์ปกติไม่เข้าบล็อกนี้ หน้าตาเดิมเป๊ะ */
+  @supports not (aspect-ratio:1){
+    #idle>*+*{margin-top:26px}
+    #idle .steps span{margin:5px}
+    #err>*+*{margin-top:16px}
+    #evicted>*+*,#unlock>*+*{margin-top:18px}
+    #now>*+*{margin-left:14px}
+    #now .eq i+i{margin-left:3px}
+    #next>*+*,#addcard>*+*{margin-left:12px}
+    #conn>*+*{margin-left:8px}
+    #addcard .c{margin:0 4px 4px 0}
+    #addcard .art{height:58px}
+    #logo{height:var(--logow)}
+  }
+  /* ปุ่มเต็มจอล่องหน มุมซ้ายบน — กดแล้วสลับเต็มจอ (ซ่อนแถบแท็บของเบราว์เซอร์) */
+  #fsbtn{position:absolute;left:0;top:0;width:110px;height:110px;z-index:12;opacity:0;
+    background:transparent;border:0;padding:0;margin:0;cursor:default;outline:none}
 </style></head><body>
 <div id="stage">
   <div id="yt"></div>
@@ -243,7 +267,24 @@
     <div class="sub">เบราว์เซอร์ต้องให้แตะ 1 ครั้งก่อนถึงจะเล่นเสียงได้</div>
   </div>
   <div id="err" class="hide"></div>
+  <button id="fsbtn" tabindex="-1" aria-label="เต็มจอ"></button>
 </div>
+<script>
+// ทีวี/เบราว์เซอร์รุ่นเก่า: ถ้าสคริปต์หลักพังจนไม่ถึงบรรทัดสุดท้าย ส่ง error + ชื่อเบราว์เซอร์ไป /api/clientlog
+// (เขียนแบบ ES5 ให้รุ่นเก่าสุดอ่านออก · เบราว์เซอร์ปกติเงียบ ไม่ส่งอะไร)
+(function(){
+  var errs = [];
+  window.addEventListener('error', function(e){ errs.push((e.message||'?') + ' @' + e.lineno + ':' + (e.colno||0)); });
+  setTimeout(function(){
+    if(window._kboot) return;
+    try{
+      var x = new XMLHttpRequest();
+      x.open('POST', '/api/clientlog'); x.setRequestHeader('Content-Type', 'application/json');
+      x.send(JSON.stringify({tag:'boot', msg:'สคริปต์จอไม่ทำงาน | ' + navigator.userAgent + ' | ' + errs.join(' ; ')}));
+    }catch(e){}
+  }, 6000);
+})();
+</script>
 <script>
 let player, ready=false, curId=null, lastRestart=null, curLocal=null, ws=null;
 // id ของ "ใบคิว" ที่จอกำลังเล่นอยู่ — ended ทุกทางแนบ id นี้ไปด้วย เซิร์ฟเวอร์จะได้ทิ้ง ended ที่ค้าง/ซ้ำ
@@ -385,12 +426,12 @@ function stemsOf(c){
   if(NOSTEMS || !c) return null;
   if(c.source!=='yt' || c.sepStatus!=='ready' || !c.stems) return null;
   const st = window._state, k = (st && st.mix && st.mix.key) || 0;
-  if(k && c.stemsKey && c.stemsKey.key === k) return {...c.stemsKey, tag: c.videoId + '@' + k};
+  if(k && c.stemsKey && c.stemsKey.key === k) return Object.assign({}, c.stemsKey, {tag: c.videoId + '@' + k});
   // คีย์ใหม่ยังเตรียมไม่เสร็จ -> คงชุดที่เล่นอยู่ไว้ก่อน (ของเดิมสลับกลับคีย์ 0 ทันที แล้ว ~10 วิค่อยไปคีย์ใหม่
   // = เสียงกระโดด +1 -> 0 -> +2) — tag อย่างเดียวไม่มี URL: apply() เห็นว่าตรงกับที่โหลดไว้แล้วจึงไม่ทำอะไร
   if(k && c.keyStatus !== 'failed' && stemMode && stemKey && stemKey.startsWith(c.videoId + '@'))
     return {tag: stemKey};
-  return {...c.stems, tag: c.videoId + '@0'};
+  return Object.assign({}, c.stems, {tag: c.videoId + '@0'});
 }
 
 function ensureCtx(){
@@ -1004,7 +1045,7 @@ function showErr(msg){
   el.classList.remove('hide');
   let n=4;
   const paint=()=>{ el.innerHTML = `<div class="big">⚠️ ${esc(msg)}</div>
-      <div class="sub">${esc((window._state?.current?.title)||'')}</div>
+      <div class="sub">${esc((window._state && window._state.current && window._state.current.title)||'')}</div>
       <div class="cd">ข้ามไปเพลงถัดไปใน ${n} วิ…</div>`; };
   paint();
   clearInterval(errTimer);
@@ -1224,7 +1265,7 @@ async function loadLyrics(url, attempt = 0){
     const j = await r.json();
     if(my !== lyTok) return;                 // เปลี่ยนเพลงระหว่างโหลด -> ทิ้ง
     // oi = ลำดับบรรทัดในไฟล์ — เวลารายคำ (lyrics.words.json) อ้างตามลำดับนี้ ไม่ใช่ลำดับหลังกรอง
-    const L = (j.lines||[]).map((l, oi) => ({...l, oi})).filter(l => typeof l.t === 'number' && l.x);
+    const L = (j.lines||[]).map((l, oi) => Object.assign({}, l, {oi})).filter(l => typeof l.t === 'number' && l.x);
     L.sort((a, b) => a.t - b.t);             // ไฟล์เก่า/แก้มือบางไฟล์เรียงไม่ครบ — ตรรกะจอต้องการเรียงตามเวลา
     LY = L.length ? {lines:lycPrep(L), url, base:url.split('?')[0]} : null; lyUrl = url; lyIdx = null;
     kwAttach();
@@ -1245,7 +1286,9 @@ async function loadLyrics(url, attempt = 0){
   }
 }
 
-const lyW = s => [...s].filter(c => !/\p{Mn}/u.test(c)).length;
+// สระบน/ล่าง/วรรณยุกต์ไม่นับความกว้าง — \p{Mn} ต้องสร้างผ่าน RegExp ไม่งั้นเบราว์เซอร์ทีวีรุ่นเก่าอ่านสคริปต์ทั้งก้อนไม่ออก
+const MN_RE = (()=>{ try{ return new RegExp('\\p{Mn}', 'u'); }catch(e){ return /[\u0300-\u036f\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/; } })();
+const lyW = s => [...s].filter(c => !MN_RE.test(c)).length;
 const LYR_FS = w => w<=16?'5.0vw':w<=24?'4.4vw':w<=32?'3.8vw':'3.2vw';
 // โหมด dual: วัดความกว้างจริงของทุกท่อนด้วย canvas ครั้งเดียวต่อเพลง แล้วล็อกขนาดไว้ทั้งเพลง
 // ต้องวัดจากฟอนต์จริง ไม่ใช่นับจำนวนตัวอักษรเดาเอา เพราะสระ/วรรณยุกต์ไทยกว้างไม่เท่ากัน
@@ -1498,5 +1541,25 @@ document.addEventListener('visibilitychange', keepAwake);
 document.addEventListener('pointerdown', keepAwake, {passive:true});
 keepAwake();
 
+// ===== ปุ่มเต็มจอล่องหน (มุมซ้ายบน #fsbtn) / ดับเบิลคลิกที่ไหนก็ได้ / ปุ่ม F
+// เอาจอไปเปิดในเบราว์เซอร์ที่มีแถบแท็บ (ทีวี, คอมเครื่องอื่น) แล้วกดให้เต็มจอ — มองไม่เห็นบนจอ หน้าตาเดิม
+function toggleFs(){
+  const d = document, el = d.documentElement;
+  try{
+    if(d.fullscreenElement || d.webkitFullscreenElement){
+      const ex = d.exitFullscreen || d.webkitExitFullscreen;
+      if(ex) ex.call(d);
+    } else {
+      const rq = el.requestFullscreen || el.webkitRequestFullscreen;
+      const p = rq ? rq.call(el) : null;
+      if(p && p.catch) p.catch(e=> clog('fullscreen', e));
+    }
+  }catch(e){ clog('fullscreen', e); }
+}
+$('#fsbtn').addEventListener('click', e=>{ e.stopPropagation(); onGesture(); toggleFs(); });
+document.addEventListener('dblclick', toggleFs);
+document.addEventListener('keydown', e=>{ if(e.key === 'f' || e.key === 'F') toggleFs(); });
+
 connect();   // ท้ายสุด ให้ let ของเครื่องผสมเสียงถูกประกาศครบก่อน
+window._kboot = 1;   // บอกตัวเฝ้าข้างบนว่าสคริปต์หลักทำงานครบ
 </script></body></html>

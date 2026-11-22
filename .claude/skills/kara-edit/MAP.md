@@ -188,6 +188,13 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `static/player.html` `'/qr.png?v='` — ลิงก์เปลี่ยน (เปิด/ปิด Cloudflare) → โหลด QR ใหม่เอง ไม่ต้องรีเฟรชจอ
 ! เนื้อเพลงเว้นขอบซ้ายขวาเท่า --qrw (ไม่ทับ QR) — ปิด QR (body.no-qr) ซับกว้างเต็มจอ
 
+### เปิดจอบนทีวี/เบราว์เซอร์รุ่นเก่า (Samsung/LG ในตัว) + ปุ่มเต็มจอล่องหน
+คำค้น: ทีวี samsung, smart tv, tizen, webos, เบราว์เซอร์ทีวี, จอค้าง, เบราว์เซอร์เก่า, เต็มจอ, fullscreen, ซ่อนแท็บ, ปุ่มล่องหน
+- `static/player.html` `@supports (width:clamp(1px,1vw,2px))` `@supports not (aspect-ratio:1)` — ทางสำรอง CSS: clamp() ของ --qrw/--logow, ระยะห่างแทน flex gap, ความสูงแทน aspect-ratio (เบราว์เซอร์ปกติไม่เข้า)
+- `static/player.html` `if(window._kboot) return;` `window._kboot = 1;` — ตัวเฝ้า ES5: สคริปต์หลักพัง → ส่ง error + userAgent ไป /api/clientlog (tag boot)
+- `static/player.html` `#fsbtn{position:absolute` `<button id="fsbtn"` `function toggleFs(){` — ปุ่มล่องหนมุมซ้ายบน 110px / ดับเบิลคลิก / ปุ่ม F สลับเต็มจอ (มี webkit prefix)
+! สคริปต์จอต้องอ่านออกที่ ES2017: ห้าม ?. ?? {...obj} catch{} และ regex /\p{..}/u ตรง ๆ (ทีวีปี 2018–2020 เป็น Chromium 56–69 พังทั้งก้อน) · CSS ห้าม inset: · เช็กด้วย acorn ecmaVersion 2017
+
 ### การ์ด "เพิ่มเข้าคิว" มุมขวาบน (มีคนกด ＋ จากรีโมท)
 คำค้น: การ์ดเพิ่มเข้าคิว, added, มีคนสั่งเพลง, แจ้งเพลงใหม่, popup บนทีวี, addcard, เริ่มเล่นเลย, คิวที่
 - `static/player.html` `#addcard{position:absolute` `#addcard .c.ok{` — CSS (เลื่อนเข้าจากขวา)
