@@ -223,6 +223,60 @@ K._dl_fields(it)
 check("localUrl = /song/<id>/video.mp4?v=<mtime>",
       it.get("localUrl") == f"/song/TESTav1aaaa/video.mp4?v={int((A / 'video.mp4').stat().st_mtime)}", it.get("localUrl"))
 
+print("[9] scripts/h264_fill.py — รันแยกจากเซิร์ฟเวอร์")
+import http.server  # noqa: E402
+import threading  # noqa: E402
+
+ONSCREEN = {"onScreen": ["TESTav1jjjj"], "queue": ["TESTav1kkkk"], "dlBusy": False}
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = json.dumps(ONSCREEN).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def log_message(self, *a):
+        pass
+
+
+import json  # noqa: E402
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+sys.argv = ["h264_fill.py", "--gap", "0", "--port", str(srv.server_address[1])]
+import h264_fill as HF  # noqa: E402
+
+J = song("TESTav1jjjj", AV1, 720)        # อยู่บนจอของเซิร์ฟเวอร์จริง
+L = song("TESTav1kkkk", AV1, 720)        # อยู่ในคิว → ต้องทำก่อน
+CALLS.clear()
+K._dir_scan_at = 0.0
+orig_sleep = HF.time.sleep
+
+
+def hf_sleep(t):
+    ONSCREEN["onScreen"] = []           # เพลงบนจอจบ
+    orig_sleep(0)
+
+
+HF.time.sleep = hf_sleep
+rc = HF.main()
+HF.time.sleep = orig_sleep
+check("จบด้วย exit 0", rc == 0)
+check("เพลงในคิวของเซิร์ฟเวอร์ทำก่อน", CALLS and CALLS[0][0] == "TESTav1kkkk", str(CALLS))
+check("เพลงบนจอรอจนจบแล้วค่อยเปลี่ยน → H.264 ทั้งคู่",
+      codec(J / "video.mp4") == "h264" and codec(L / "video.mp4") == "h264")
+check("ไม่มี _revideo.ready ค้าง", not (J / K.REVIDEO_READY).exists())
+srv.shutdown()
+r = subprocess.run([sys.executable, "-c", f"""
+import fcntl,sys
+fd=open({str(K.H264_FILE.with_suffix('.lock'))!r},'a+')
+try: fcntl.flock(fd, fcntl.LOCK_EX|fcntl.LOCK_NB); print('got')
+except OSError: print('busy')"""], capture_output=True, text=True)
+check("ล็อกข้ามโปรเซส: อีกโปรเซสเอาล็อกไม่ได้ระหว่างตัวนี้ถืออยู่", r.stdout.strip() == "busy", r.stdout + r.stderr)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nผล: ผ่าน {ok}/{ok + bad} ข้อ")
 sys.exit(1 if bad else 0)

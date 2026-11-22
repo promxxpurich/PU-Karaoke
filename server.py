@@ -1341,6 +1341,23 @@ H264_IDLE_WAIT = 1800      # ครบทุกเพลงแล้ว = เช
 H264_FAIL_MAX = 3          # พังแบบอื่นเกินนี้ = ข้ามเพลงนั้น
 _h264: dict = {"codec": {}, "skip": {}, "fail": {}}
 _h264_now: str | None = None
+_h264_lock_fd = None       # ล็อกข้ามโปรเซส: scripts/h264_fill.py กับงานในเซิร์ฟเวอร์ห้ามทำพร้อมกัน
+
+
+def _h264_lock() -> bool:
+    """ถือล็อก H264_FILE.lock (ถือค้างจนโปรเซสจบ) — False = อีกโปรเซสทำอยู่"""
+    global _h264_lock_fd
+    if _h264_lock_fd is not None:
+        return True
+    import fcntl
+    try:
+        H264_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = open(H264_FILE.with_suffix(".lock"), "a+")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    _h264_lock_fd = fd
+    return True
 
 
 def _h264_load() -> None:
@@ -1423,6 +1440,10 @@ async def _h264_worker() -> None:
             if _h264_busy():
                 await asyncio.sleep(30)
                 continue
+            if not _h264_lock():                 # scripts/h264_fill.py ทำอยู่ — รอมันจบ
+                await asyncio.sleep(300)
+                continue
+            await asyncio.to_thread(_h264_load)  # สคริปต์อาจทำไปแล้วบางส่วน
             sc = await asyncio.to_thread(_h264_scan, _h264_order())
             await asyncio.to_thread(_h264_save)
             if not sc["todo"]:
@@ -3699,6 +3720,13 @@ def app_serve(request: Request):
     if _app_open_ev:
         _app_open_ev.set()
     return _app_state()
+
+
+@app.get("/api/onscreen")
+def api_onscreen():
+    """สำหรับ scripts/h264_fill.py: เพลงบนจอทุกห้อง (ห้ามเปลี่ยนไฟล์ระหว่างเล่น) + คิว + มีเพลงใหม่กำลังโหลดไหม"""
+    return {"onScreen": [rm.current.get("videoId") for rm in _all_rooms() if rm.current],
+            "queue": _h264_order(), "dlBusy": _h264_busy()}
 
 
 @app.get("/api/health")
