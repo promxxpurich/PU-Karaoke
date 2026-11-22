@@ -521,7 +521,8 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `server.py` `def _fetch_auto_caption(` `def _fetch_subs(` `_DL_COMMON = {` `def _dl_scrub(` `_DL_AUTO_MAX = 3` — auto-caption เป็น auto.th.vtt, ซับจริงตามภาษา, ตัวเลือก yt-dlp (โหลด 8 fragment พร้อมกัน), ล้างเศษไฟล์, ลองอัตโนมัติไม่เกิน 3 รอบแล้วรอคนกดซ่อม
 - `server.py` `def _dl_fields(` — เติม dlStatus/localUrl/ชื่อจริงลงการ์ดตอน broadcast (อ่านจากดิสก์)
 - `server.py` `ขอ H.264 (avc1) ก่อน` — ภาพขอ H.264 ก่อน (yt-dlp เลือก AV1 ให้เอง iPad/ทีวีส่วนใหญ่เล่นไม่ได้) ไม่มีก็ได้ AV1 ตามเดิม
-! ไม่แปลงวิดีโอในเครื่อง (เครื่องร้อน — ผู้ใช้สั่งเอาออก 2026-10-07) เพลงเก่าที่เป็น AV1 บน iPad = จอเล่นแค่เสียง+เนื้อ (audioOnlyFor ใน player.html)
+- `server.py` `H264_FILL =` `async def _h264_worker(` `def _h264_scan(` `def _vcodec(` `def _revideo_run(` — 🎞 ตัวเติม H.264: เพลงเก่า AV1 → โหลดภาพ H.264 จาก YouTube มาแทนทีละเพลงตอนไม่มีเพลงใหม่ให้โหลด (เสียงเดิม -c copy, คิวทุกห้องก่อน แล้วตามประวัติ, พัก 45 วิ/เพลง, โดนบอทพัก 1 ชม., ไม่มี H.264/ต่ำกว่าเดิม/ยาวไม่เท่า = ข้ามถาวร) สถานะที่ .cache/h264.json · KARA_H264_FILL=off ปิด · ทดสอบ scripts/test_h264_fill.py
+! ไม่แปลงวิดีโอในเครื่อง (เครื่องร้อน — ผู้ใช้สั่งเอาออก 2026-10-07) ใช้ตัวเติม H.264 (โหลดใหม่จาก YouTube) แทน · ระหว่างยังไม่ถึงคิว เพลง AV1 บนเครื่องที่ถอดไม่ได้ = จอเล่นแค่เสียง+เนื้อ (audioOnlyFor ใน player.html) · localUrl มี ?v=<mtime> กันแคชคลิปเก่า
 
 ### แยกเสียงร้อง Demucs (stems / vocals)
 คำค้น: แยกเสียง, แยกเสียงร้อง, stems, demucs, htdemucs, vocals.m4a, no_vocals.m4a, ไกด์ร้อง, ตัดเสียงร้อง, mps, cpu, แยกเสียงใหม่

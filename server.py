@@ -429,6 +429,8 @@ async def _lifespan(_app: FastAPI):
         _yt_cookies(wait=0)
     _fa_mode_load()
     tasks = [asyncio.create_task(run()), asyncio.create_task(watchdog()), asyncio.create_task(_fa_reaper())]
+    if H264_FILL and _HAS_YTDLP:    # 🎞 เพลงเก่า AV1 → โหลดภาพ H.264 มาแทนทีละเพลง ให้เปิดได้ทุกเครื่อง
+        tasks.append(asyncio.create_task(after_open(_h264_worker)))
     if WARM:                        # โหลดโมเดลหาเนื้อไว้รอ — เพลงแรกจะได้เร็วเหมือนเพลงหลัง ๆ
         tasks.append(asyncio.create_task(after_open(_warmup)))
     if APP_MODE:
@@ -977,7 +979,11 @@ def _dl_fields(item: dict) -> None:
     if (d / "video.mp4").is_file():
         item["dlStatus"] = "ready"
         item["dlError"] = ""
-        item["localUrl"] = f"/song/{vid}/video.mp4"
+        try:                       # ?v= เลขรุ่นไฟล์: เปลี่ยนคลิป (🎞 / ตัวเติม H.264) แล้วจอไม่ใช้ไฟล์เก่าในแคช
+            ver = int((d / "video.mp4").stat().st_mtime)
+        except OSError:
+            ver = 0
+        item["localUrl"] = f"/song/{vid}/video.mp4?v={ver}"
         item["duration"] = _song_meta(vid)["duration"]     # แถบเวลาบนจอล็อกมือถือ (แคชด้วย mtime)
         if (d / "cover.jpg").is_file():
             item["localThumb"] = f"/song/{vid}/cover.jpg"
@@ -1212,14 +1218,14 @@ def _probe_video(f: Path) -> dict | None:
         return None
     try:
         r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0",
-                            "-show_entries", "stream=height,bit_rate:format=duration,size", "-of", "json", str(f)],
+                            "-show_entries", "stream=height,bit_rate,codec_name:format=duration,size", "-of", "json", str(f)],
                            capture_output=True, text=True, timeout=30)
         j = json.loads(r.stdout or "{}")
         st = j["streams"][0]
         dur = float(j["format"]["duration"])
         # webm ไม่บอกบิตเรตรายแทร็ก ใช้ค่าเฉลี่ยจากขนาดไฟล์แทน
         kbps = int(st.get("bit_rate") or 0) / 1000 or int(j["format"]["size"]) * 8 / 1000 / dur
-        return {"height": int(st["height"]), "kbps": kbps, "dur": dur}
+        return {"height": int(st["height"]), "kbps": kbps, "dur": dur, "codec": st.get("codec_name") or "?"}
     except Exception:
         return None
 
@@ -1245,55 +1251,216 @@ def _revideo_apply() -> None:
             print(f"[studio] {vid} เปลี่ยนเป็นคลิปใหม่แล้ว")
 
 
+_revideo_busy: set[str] = set()    # เพลงที่กำลังโหลดคลิปใหม่อยู่ (ปุ่ม 🎞 ใน Studio กับตัวเติม H.264 ห้ามชนกัน)
+
+
 def _revideo(vid: str, d: Path) -> str:
-    """🎞 โหลดคลิปใหม่ให้ชัดขึ้น: โหลดภาพใหม่แยกไว้ก่อน แล้วสลับเมื่อดีกว่าจริงเท่านั้น
+    """🎞 โหลดคลิปใหม่ให้ชัดขึ้น (ปุ่มใน Studio) — คืนข้อความให้คนอ่าน"""
+    return _revideo_run(vid, d)[1]
+
+
+def _revideo_run(vid: str, d: Path, h264: bool = False) -> tuple[str, str]:
+    """โหลดภาพใหม่แยกไว้ก่อน แล้วสลับเมื่อดีกว่าจริงเท่านั้น คืน (รหัส, ข้อความ)
+    รหัส: ok / wait (รอเพลงจบ) / bot / noavc / worse / dur / busy / fail
     เสียงในไฟล์ใช้ของเดิมและไม่แตะ audio/สเต็ม/เนื้อ เวลาซับจึงยังตรง โหลดพลาดไฟล์เดิมยังอยู่ครบ
-    ขอเฉพาะ H.264 เพราะ AV1 เล่นบน iPad/ทีวีไม่ได้ และห้ามเข้ารหัสใหม่ (เครื่องร้อน)"""
+    ขอเฉพาะ H.264 เพราะ AV1 เล่นบน iPad/ทีวีไม่ได้ และห้ามเข้ารหัสใหม่ (เครื่องร้อน)
+    h264=True (ตัวเติม H.264): ไฟล์เดิมไม่ใช่ H.264 → รับคลิป H.264 ที่ความละเอียดไม่ต่ำกว่าเดิม (เพดาน 720p)"""
+    if vid in _revideo_busy:
+        return "busy", "กำลังโหลดคลิปใหม่ของเพลงนี้อยู่แล้ว"
+    _revideo_busy.add(vid)
+    try:
+        return _revideo_do(vid, d, h264)
+    finally:
+        _revideo_busy.discard(vid)
+
+
+def _revideo_do(vid: str, d: Path, h264: bool) -> tuple[str, str]:
     video = d / "video.mp4"
     ready = d / REVIDEO_READY
     _revideo_wait.discard(vid)
     ready.unlink(missing_ok=True)
     old = _probe_video(video) if video.is_file() else None
     if not old:
-        return "เพลงนี้ไม่มีไฟล์วิดีโอที่เปิดได้ ใช้ปุ่มลบแล้วโหลดใหม่แทน"
+        return "fail", "เพลงนี้ไม่มีไฟล์วิดีโอที่เปิดได้ ใช้ปุ่มลบแล้วโหลดใหม่แทน"
+    # ตัวเติม H.264 ขอความละเอียดเท่าของเดิม (อย่างน้อย 720p) ไม่โหลดใหญ่เกินจำเป็น
+    cap = min(VIDEO_MAX_H, max(720, old["height"])) if h264 else VIDEO_MAX_H
     work = d / "_revideo"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     try:
         try:
             with YoutubeDL({**_DL_COMMON, **_yt_auth(), "outtmpl": str(work / "v.%(ext)s"),
-                            "format": f"bv*[vcodec^=avc1][height<={VIDEO_MAX_H}]"}) as ydl:
+                            "format": f"bv*[vcodec^=avc1][height<={cap}]"}) as ydl:
                 ydl.download([f"https://www.youtube.com/watch?v={vid}"])
         except Exception as exc:
             if _BOT_RE.search(str(exc)):
-                return "YouTube บล็อกการโหลดอยู่ ไฟล์เดิมยังอยู่ ลองใหม่ภายหลัง"
+                return "bot", "YouTube บล็อกการโหลดอยู่ ไฟล์เดิมยังอยู่ ลองใหม่ภายหลัง"
             if "Requested format is not available" in str(exc):
-                return "YouTube ไม่มีคลิปแบบ H.264 ที่ใช้ได้ ไฟล์เดิมยังอยู่"
-            return f"โหลดไม่สำเร็จ ไฟล์เดิมยังอยู่: {str(exc)[:120]}"
+                return "noavc", "YouTube ไม่มีคลิปแบบ H.264 ที่ใช้ได้ ไฟล์เดิมยังอยู่"
+            return "fail", f"โหลดไม่สำเร็จ ไฟล์เดิมยังอยู่: {str(exc)[:120]}"
         src = next(iter(sorted(work.glob("v.*"))), None)
         new = _probe_video(src) if src else None
         if not new:
-            return "ไฟล์ที่โหลดมาเปิดไม่ได้ ไฟล์เดิมยังอยู่"
+            return "fail", "ไฟล์ที่โหลดมาเปิดไม่ได้ ไฟล์เดิมยังอยู่"
         was = f'{old["height"]}p {old["kbps"]:.0f} kbps'
         got = f'{new["height"]}p {new["kbps"]:.0f} kbps'
-        if not (new["height"] > old["height"] or (new["height"] == old["height"] and new["kbps"] > old["kbps"] * 1.15)):
-            return f"คลิปบน YouTube ไม่ได้ชัดกว่าของเดิม จึงไม่เปลี่ยน (เดิม {was}, ที่โหลดได้ {got})"
+        if h264:
+            # เปลี่ยนเพื่อให้เปิดได้ทุกเครื่อง ไม่ใช่เพื่อความชัด — ขอแค่ไม่ต่ำกว่าเดิม (544p ≈ 540p ปัดได้)
+            better = old.get("codec") != "h264" and new["height"] + 8 >= min(old["height"], 720)
+        else:
+            better = new["height"] > old["height"] or (new["height"] == old["height"] and new["kbps"] > old["kbps"] * 1.15)
+        if not better:
+            return "worse", f"คลิปบน YouTube ไม่ได้ชัดกว่าของเดิม จึงไม่เปลี่ยน (เดิม {was}, ที่โหลดได้ {got})"
         if abs(new["dur"] - old["dur"]) > 1.5:
-            return f'คลิปบน YouTube ยาวไม่เท่าของเดิม ({old["dur"]:.0f} กับ {new["dur"]:.0f} วิ) อาจทำให้ซับเพี้ยน จึงไม่เปลี่ยน'
+            return "dur", f'คลิปบน YouTube ยาวไม่เท่าของเดิม ({old["dur"]:.0f} กับ {new["dur"]:.0f} วิ) อาจทำให้ซับเพี้ยน จึงไม่เปลี่ยน'
         out = work / "out.mp4"
         _ffmpeg(["-i", str(src), "-i", str(video), "-map", "0:v:0", "-map", "1:a:0",
                  "-c", "copy", "-movflags", "+faststart", "-f", "mp4", str(out)])
         if not _has_audio_stream(out) or not _probe_video(out):
-            return "รวมภาพกับเสียงไม่สำเร็จ ไฟล์เดิมยังอยู่"
+            return "fail", "รวมภาพกับเสียงไม่สำเร็จ ไฟล์เดิมยังอยู่"
         if _song_on_screen(vid):
             # สลับไฟล์ระหว่างเล่นไม่ได้ จอที่อ่านไฟล์เป็นช่วง ๆ จะพัง จึงเก็บไว้เปลี่ยนตอนเพลงจบ
             out.replace(ready)
             _revideo_wait.add(vid)
-            return f"โหลดแล้ว จะเปลี่ยนให้ตอนเพลงนี้จบ (เดิม {was} → ใหม่ {got})"
+            return "wait", f"โหลดแล้ว จะเปลี่ยนให้ตอนเพลงนี้จบ (เดิม {was} → ใหม่ {got})"
         out.replace(video)               # atomic: จอที่เปิดเพลงนี้ทีหลังได้ไฟล์ครบเสมอ
-        return f"เปลี่ยนคลิปแล้ว: เดิม {was} → ใหม่ {got}"
+        return "ok", f"เปลี่ยนคลิปแล้ว: เดิม {was} → ใหม่ {got}"
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+# --- 🎞 ตัวเติม H.264: เพลงเก่าที่เป็น AV1 ให้เปิดได้ทุกเครื่อง (ทีวี Samsung/LG, iPad, มือถือ) ---------
+# โหลดภาพแบบ H.264 จาก YouTube มาแทนทีละเพลงตอนไม่มีเพลงใหม่ให้โหลด ใช้เสียงเดิม -c copy (ไม่เข้ารหัสใหม่ เครื่องไม่ร้อน)
+# เวลาซับ/สเต็ม/คอมโบไม่เปลี่ยน · เพลงที่อยู่บนจอ = รอเปลี่ยนตอนจบ (_revideo_apply) · คิวห้องไหนก็ได้มาก่อน แล้วตามประวัติ
+# KARA_H264_FILL=off ปิด · สถานะ/รายการข้ามเก็บที่ H264_FILE (แคช codec ตาม ขนาด+mtime ไม่ต้อง ffprobe ซ้ำ)
+H264_FILL = os.environ.get("KARA_H264_FILL", "on") != "off"
+H264_FILE = BASE / ".cache" / "h264.json"
+H264_GAP = 45              # วิ พักระหว่างเพลง — ไม่ยิง YouTube รัวจนโดนบล็อก
+H264_BOT_WAIT = 3600       # โดนบล็อกบอท = พัก 1 ชม.
+H264_IDLE_WAIT = 1800      # ครบทุกเพลงแล้ว = เช็กใหม่ทุก 30 นาที (เพลงใหม่ที่ตอนโหลดไม่มี H.264)
+H264_FAIL_MAX = 3          # พังแบบอื่นเกินนี้ = ข้ามเพลงนั้น
+_h264: dict = {"codec": {}, "skip": {}, "fail": {}}
+_h264_now: str | None = None
+
+
+def _h264_load() -> None:
+    try:
+        j = json.loads(H264_FILE.read_text(encoding="utf-8"))
+        for k in ("codec", "skip", "fail"):
+            if isinstance(j.get(k), dict):
+                _h264[k] = j[k]
+    except Exception:
+        pass
+
+
+def _h264_save() -> None:
+    try:
+        H264_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _write_json_atomic(H264_FILE, _h264)
+    except Exception as exc:
+        print(f"[h264] เซฟสถานะไม่ได้: {exc}")
+
+
+def _vcodec(vid: str, f: Path) -> str:
+    """codec ภาพของ video.mp4 ("h264" / "av1" / "vp9" / "?" = อ่านไม่ได้)"""
+    try:
+        st = f.stat()
+    except OSError:
+        return "?"
+    key = [st.st_size, int(st.st_mtime)]
+    c = _h264["codec"].get(vid)
+    if isinstance(c, list) and len(c) == 3 and c[:2] == key:
+        return c[2]
+    codec = (_probe_video(f) or {}).get("codec") or "?"
+    _h264["codec"][vid] = key + [codec]
+    return codec
+
+
+def _h264_scan(order: list[str]) -> dict:
+    """ไล่ทั้งคลัง (เรียงตาม order ก่อน) → {"todo": [videoId ที่ยังไม่ใช่ H.264], "total", "h264", "skip"}"""
+    idx = _dir_index()
+    seen: set[str] = set()
+    todo: list[str] = []
+    total = ok = skip = 0
+    for vid in [*order, *sorted(idx)]:
+        if not vid or vid in seen or vid not in idx:
+            continue
+        seen.add(vid)
+        d = idx[vid]
+        f = d / "video.mp4"
+        if not f.is_file():
+            continue
+        total += 1
+        c = _vcodec(vid, f)
+        if c == "h264":
+            ok += 1
+        elif vid in _h264["skip"]:
+            skip += 1
+        elif c != "?" and (d / "audio.m4a").is_file() and vid not in _revideo_wait:
+            todo.append(vid)
+    return {"todo": todo, "total": total, "h264": ok, "skip": skip}
+
+
+def _h264_order() -> list[str]:
+    """เพลงในคิวทุกห้อง (ที่กำลังจะร้อง) มาก่อน แล้วตามประวัติล่าสุด"""
+    out = [it.get("videoId") for rm in _all_rooms() for it in list(rm.queue)]
+    out += [e.get("videoId") for e in list(room.history)]
+    return [v for v in out if isinstance(v, str)]
+
+
+def _h264_busy() -> bool:
+    """มีเพลงใหม่รอโหลด — ให้เพลงที่แขกเพิ่งสั่งได้ YouTube ก่อน"""
+    return bool(len(_dl_pending)) or any(st.get("status") == "downloading" for st in _dl_state.values())
+
+
+async def _h264_worker() -> None:
+    global _h264_now
+    await asyncio.to_thread(_h264_load)
+    await asyncio.sleep(60)              # ให้งานตอนเปิดเซิร์ฟเวอร์ (อุ่นโมเดล/เพลงแรก) เดินก่อน
+    told = None
+    while True:
+        try:
+            if _h264_busy():
+                await asyncio.sleep(30)
+                continue
+            sc = await asyncio.to_thread(_h264_scan, _h264_order())
+            await asyncio.to_thread(_h264_save)
+            if not sc["todo"]:
+                if told != "done":
+                    print(f"[h264] ครบแล้ว: H.264 {sc['h264']}/{sc['total']} เพลง (ข้าม {sc['skip']})")
+                    told = "done"
+                await asyncio.sleep(H264_IDLE_WAIT)
+                continue
+            if told is None:
+                print(f"[h264] เริ่มเติม H.264: ต้องทำ {len(sc['todo'])} เพลง (มีแล้ว {sc['h264']}/{sc['total']})")
+            told = "run"
+            vid = sc["todo"][0]
+            _h264_now = vid
+            try:
+                code, msg = await asyncio.to_thread(_revideo_run, vid, _song_dir(vid), True)
+            finally:
+                _h264_now = None
+            left = len(sc["todo"]) - (code not in ("bot", "fail", "busy"))   # เพลงนี้จบเรื่องแล้ว (เปลี่ยน/ข้าม)
+            print(f"[h264] {vid} {code}: {msg} · เหลือ {left} เพลง")
+            if code == "bot":
+                _yt_ck_reset()
+                await asyncio.sleep(H264_BOT_WAIT)
+                continue
+            if code in ("ok", "wait"):
+                _h264["fail"].pop(vid, None)
+            elif code in ("noavc", "worse", "dur"):
+                _h264["skip"][vid] = code          # YouTube ไม่มีแบบที่ใช้ได้ ลองซ้ำก็ไม่ได้
+            elif code == "fail":
+                n = _h264["fail"][vid] = int(_h264["fail"].get(vid, 0)) + 1
+                if n >= H264_FAIL_MAX:
+                    _h264["skip"][vid] = "fail"
+            await asyncio.to_thread(_h264_save)
+            await asyncio.sleep(H264_GAP)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[h264] {type(exc).__name__}: {exc}")
+            await asyncio.sleep(300)
 
 
 def _download_video(vid: str) -> None:
