@@ -107,6 +107,16 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `static/remote.html` `// ===== 7d. 🎬 คอมโบ` `async function loadCombos(){` `function renderCombos(){` `function addCombo(id){` `function renderEntries(st){` — GET /api/combos ตอนเปิดแผ่น, ＋ ส่ง addcombo พร้อมชื่อคนร้องจาก ⚙️, toast จาก event added (m.combo)
 ! ปุ่ม ⏩ ไม่มีสวิตช์ในรีโมท — เปิด/ปิด + เกณฑ์อยู่ใน Studio 📺 (tv.skipBtn / skipMin) และเซิร์ฟเวอร์เป็นคนตัดสินว่าโผล่ (introEnd) · การ์ดคิวจากคอมโบมีชิป 🎬 ใน statusChips
 
+### 🎤 ศิลปิน (ปุ่มใต้ Match/คอมโบ + แผ่นรายชื่อ → เพลงของแต่ละคน)
+คำค้น: ศิลปิน, นักร้อง, คนร้อง, เจ้าของเพลง, artist, singer, ft., feat, ฟีท, ร่วมร้อง, แยกตามศิลปิน
+- `static/remote.html` ` /* ---------- 🎤 ศิลปิน` ` #artistbtn{width:100%` `id="artistbtn"` `id="sh-artist"` — ปุ่มเต็มแถวใต้ #entries (ซ่อนถ้าเซิร์ฟเวอร์ไม่ส่ง artists) + แผ่น: ช่องค้นชื่อ #artq, กริดศิลปิน #arts, รายการเพลง #artsongs
+- `static/remote.html` `// ===== 7e. 🎤 ศิลปิน` `function artIndex(){` `function renderArtists(){` `function openArtists(){` `const artKey =` — จัดกลุ่มจาก S.recs[].artists (ชื่อแรก = เจ้าของเพลง ขึ้นก่อน, ที่เหลือ = ร่วมร้อง ชิป 🤝), เรียงตามจำนวนเพลง, การ์ดใช้ key a<vid> ให้ ＋ ผ่าน addByKey
+- `static/remote.html` `if(ART.reopen)` — ＋ จากแผ่นศิลปิน: หน้าดูสถานะปิดแผ่นไปก่อน (openPreview) ปิดแล้วกลับมาที่ศิลปินคนเดิม
+- `server.py` `def _artist_map(` `_artist_cache:` — {videoId: [ศิลปิน]} ทั้งคลัง แคชตาม (ชื่อ, ช่อง, yt) ใส่เป็น artists ใน /api/archive · _song_meta เก็บ yt = artists ของ YouTube Music (เฉพาะ info.json ที่มี track)
+- `scripts/artists.py` `def parse(` `def group(` `def _raw(` `def key(` — แยกชื่อจากชื่อคลิป: ft./feat. (ในวงเล็บด้วย), x / , / & , เลือกฝั่ง "ศิลปิน - เพลง" vs "เพลง - ศิลปิน" (ช่อง > อักษรอังกฤษ > ไทยทั้งคู่ = ขวา), กลับฝั่งถ้าอีกฝั่งเป็นศิลปินที่เจอในเพลงอื่น, ชื่อคู่ "A & B" ที่เจอ ≥2 เพลงไม่แยก, ไม่มีตัวคั่น = ช่อง/ชื่อที่รู้จัก
+! `python3 scripts/artists.py` พิมพ์ผลกับคลังจริง (อ่าน /api/archive พอร์ต 8080 อย่างเดียว) ใช้ดูก่อน/หลังแก้กฎ · เดาไม่ได้ = ไม่ใส่ศิลปิน (เพลงนั้นไม่อยู่ในเมนู) ดีกว่าใส่มั่ว · ช่อง YouTube (creators) ปนชื่อค่าย ใช้ artists เฉพาะคลิปที่มี track
+! `\W` ใน regex ของ JS กินอักษรไทย — artKey ใช้ \p{P}\p{S} แทน
+
 ### ปุ่มบนจอล็อกมือถือ 🔒 (Media Session)
 คำค้น: จอล็อก, lock screen, หน้าจอล็อก, Media Session, ปุ่มบนจอล็อก, เสียงเงียบ, silent audio, iPhone, Android, ⏮, ⏭, ลดเสียงทีวี, ปกเพลงบนจอล็อก
 - `static/remote.html` `id="lockrow"` `id="lockbtns"` `<audio id="lsaudio"` — HTML เปิด/ปิด + เลือกคู่ปุ่ม + audio เงียบ

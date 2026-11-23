@@ -3783,20 +3783,45 @@ def _song_meta(vid: str) -> dict:
     hit = _meta_cache.get(vid)
     if hit and hit[0] == mt:
         return hit[1]
-    meta = {"title": "", "duration": None, "uploader": "", "date": ""}
+    meta = {"title": "", "duration": None, "uploader": "", "date": "", "yt": []}
     if mt:
         try:
             j = json.loads(ij.read_text("utf-8"))
             meta = {"title": j.get("title") or "",
                     "duration": j.get("duration"),
                     "uploader": j.get("uploader") or j.get("channel") or "",
-                    "date": str(j.get("upload_date") or "")}   # ปีบนการ์ด Purich Match — เก็บแค่ส่วนที่ใช้ ไม่เก็บทั้งก้อน
+                    "date": str(j.get("upload_date") or ""),   # ปีบนการ์ด Purich Match — เก็บแค่ส่วนที่ใช้ ไม่เก็บทั้งก้อน
+                    # ศิลปินที่ YouTube Music ระบุ (มีเฉพาะคลิปที่มี track) — creators ของคลิปทั่วไปปนชื่อค่าย ไม่ใช้
+                    "yt": [str(a) for a in (j.get("artists") or [j.get("artist")] if j.get("track") else [])
+                           if a][:8]}
         except Exception:
             pass
     if not meta["title"]:
         meta["title"] = _SUF_RE.sub("", d.name).strip() or vid   # ไม่มี info.json -> เอาชื่อโฟลเดอร์
     _meta_cache[vid] = (mt, meta)
     return meta
+
+
+_artist_cache: tuple[tuple, dict[str, list[str]]] = ((), {})
+
+
+def _artist_map(vids: list[str]) -> dict[str, list[str]]:
+    """{videoId: [ศิลปิน]} ของทั้งคลัง (เมนู 🎤 ศิลปิน บนรีโมท) — แยกจากชื่อคลิปด้วย scripts/artists.py
+    ต้องคิดทั้งคลังพร้อมกัน (ชื่อที่เจอในเพลงอื่นช่วยเดาเพลงที่ชื่อไม่มีตัวคั่น) แคชจนชื่อ/ช่องในคลังเปลี่ยน"""
+    global _artist_cache
+    songs = []
+    for vid in vids:
+        m = _song_meta(vid)
+        songs.append({"videoId": vid, "title": m["title"], "uploader": m["uploader"], "yt": m.get("yt")})
+    sig = tuple((s["videoId"], s["title"], s["uploader"], tuple(s["yt"] or ())) for s in songs)
+    if _artist_cache[0] != sig:
+        import artists as AR
+        try:
+            _artist_cache = (sig, AR.group(songs))
+        except Exception as e:                 # ชื่อแปลก ๆ ทำพัง ห้ามลากคลังทั้งหน้าพังตาม
+            print(f"[artists] {e!r}", flush=True)
+            _artist_cache = (sig, {})
+    return _artist_cache[1]
 
 
 @app.get("/api/archive")
@@ -3814,6 +3839,7 @@ def api_archive(q: str = "", limit: int = 0):
 
     ql = q.lower().strip()
     out = []
+    arts = _artist_map(_archive_vids())
     for vid, d in _dir_index().items():
         if not (d / "video.mp4").is_file():
             continue                       # ยังโหลดไม่เสร็จ
@@ -3824,6 +3850,7 @@ def api_archive(q: str = "", limit: int = 0):
         out.append({
             "source": "yt", "videoId": vid,
             "title": m["title"], "channel": m["uploader"], "duration": m["duration"],
+            "artists": arts.get(vid, []),            # 🎤 ศิลปิน — เพลงที่ ft. กันอยู่ในทุกคน
             "thumb": f"/song/{vid}/cover.jpg",       # ปกในเครื่อง ไม่ต้องพึ่งอินเทอร์เน็ต
             "plays": plays.get(vid, 0), "lastAt": last.get(vid),
             "stems": _has_stems(vid),

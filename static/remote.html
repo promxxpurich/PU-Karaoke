@@ -296,6 +296,26 @@
  .cmb .songs{font-size:12px;color:var(--dim);margin-top:6px;line-height:1.5}
  .cmb .primary{padding:8px 14px;border-radius:12px}
 
+ /* ---------- 🎤 ศิลปิน (ปุ่มใต้ Match/คอมโบ + แผ่นรายชื่อ) ---------- */
+ #artistbtn{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;margin-top:10px;text-align:left;
+   border-radius:18px;border-color:rgba(72,200,255,.38);
+   background:linear-gradient(135deg,rgba(72,200,255,.16),rgba(124,92,255,.12)),var(--panel)}
+ #artistbtn .swic{background:linear-gradient(135deg,#48c8ff,var(--accent2));box-shadow:0 6px 16px rgba(72,200,255,.28)}
+ #artistbtn .go{flex:none;color:var(--dim);font-size:18px}
+ #artistbtn.on{border-color:rgba(72,200,255,.7)}
+ #sh-artist .shd b{flex:none;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .artback{background:none;border:1px solid var(--line);color:var(--fg);font-size:13px;padding:5px 10px;border-radius:999px}
+ .artq{margin:0 0 10px;width:100%;box-sizing:border-box;padding:10px 14px;border-radius:14px;
+   border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+ .artgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+ .arti{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;text-align:left;min-width:0;
+   border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+ .arti img,.arti .ph{width:40px;height:40px;flex:none;border-radius:50%;object-fit:cover;background:#222;
+   display:grid;place-items:center;font-size:18px}
+ .arti span{flex:1;min-width:0}
+ .arti b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .arti small{display:block;font-size:11.5px;color:var(--dim)}
+
  /* ---------- 🃏 Purich Match: ปัดหาเพลง ---------- */
  #swipebtn{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;text-align:left;
    border-radius:18px;border-color:rgba(124,92,255,.4);
@@ -412,6 +432,11 @@
     <span class="swtx"><b>คอมโบ</b><small id="combosub">ชุดเพลงต่อกัน</small></span>
   </button>
   </div>
+  <button id="artistbtn" class="hide" data-act="artsheet">
+    <span class="swic">🎤</span>
+    <span class="swtx"><b>ศิลปิน</b><small id="artistsub">แยกเพลงตามคนร้อง</small></span>
+    <span class="go">›</span>
+  </button>
 
   <div class="search">
     <div class="sbox">
@@ -440,6 +465,17 @@
 <section class="sheet" id="sh-combo" aria-label="คอมโบ">
   <div class="shd"><b>🎬 คอมโบ</b><button class="shx" data-act="shclose">✕</button></div>
   <div class="sbody"><div class="hint" id="combohint" style="margin:0 0 10px"></div><div id="combos"></div></div>
+</section>
+
+<section class="sheet" id="sh-artist" aria-label="ศิลปิน">
+  <div class="shd"><button class="artback hide" id="artback" data-act="artback">‹ ทุกคน</button>
+    <b id="arthd">🎤 ศิลปิน</b> <span class="n" id="artn">0</span><button class="shx" data-act="shclose">✕</button></div>
+  <div class="sbody">
+    <input id="artq" class="artq" type="text" placeholder="ค้นชื่อศิลปิน" autocomplete="off" enterkeyhint="search">
+    <div class="hint hide" id="arthint" style="margin:0 0 10px"></div>
+    <div class="artgrid" id="arts"></div>
+    <div id="artsongs"></div>
+  </div>
 </section>
 
 <section class="sheet" id="sh-hist" aria-label="ล่าสุด">
@@ -918,6 +954,7 @@ function closeOv(){
   S.ov.open = false;
   setCls($('#addov'),'show',false);
   setTimeout(()=>{ if(!S.ov.open) setCls($('#addov'),'hide',true); }, 220);
+  if(ART.reopen){ ART.reopen = false; setSheet('artist'); renderArtists(); }   // 🎤 กลับไปหน้าศิลปินคนเดิม
 }
 const EMBED_WARN = '⚠️ เจ้าของคลิปปิดการฝัง จอหลักอาจเล่นไม่ได้';
 let ovTok = 0;
@@ -1040,14 +1077,16 @@ $('#addov').addEventListener('touchmove', e=>{ if(e.target.id === 'addov') e.pre
 // ===== 7. sheets =====================================================
 function setSheet(name){
   S.sheet = name || null;
-  for(const k of ['queue','hist','set','report','combo']) setCls($('#sh-'+k),'open', S.sheet===k);
+  for(const k of ['queue','hist','set','report','combo','artist']) setCls($('#sh-'+k),'open', S.sheet===k);
   setCls($('#combobtn'),'on', S.sheet==='combo');
+  setCls($('#artistbtn'),'on', S.sheet==='artist');
   setCls($('#qbtn'),'on', S.sheet==='queue');
   setCls($('#histbtn'),'on', S.sheet==='hist');
   setCls($('#setbtn'),'on', S.sheet==='set');
   setCls($('#scrim'),'show', !!S.sheet);
   if(S.sheet!=='set' && document.activeElement === $('#singer')) $('#singer').blur();
   if(S.sheet!=='report' && document.activeElement === $('#repnote')) $('#repnote').blur();
+  if(S.sheet!=='artist' && document.activeElement === $('#artq')) $('#artq').blur();
   if(S.sheet==='hist'){ send({action:'history'}); renderHist(); }
   if(S.sheet==='combo') loadCombos();
 }
@@ -1082,6 +1121,76 @@ function renderEntries(st){
   setCls($('#entries'), 'two', !!n);
   setText($('#combosub'), n ? `${n} ชุดพร้อมเล่น` : '');
 }
+
+// ===== 7e. 🎤 ศิลปิน ================================================
+// แยกเพลงในเครื่องตามคนร้อง — เซิร์ฟเวอร์แยกชื่อจากชื่อคลิปให้แล้ว (S.recs[].artists, scripts/artists.py)
+// เพลงที่ ft. กันอยู่ในทุกคน: เพลงของตัวเอง (ชื่อแรก) ขึ้นก่อน แล้วตามด้วยเพลงที่ไปร่วมร้อง
+// เซิร์ฟเวอร์รุ่นเก่าไม่มี artists -> ปุ่มซ่อน
+const ART = {sel:null, reopen:false};   // reopen = ＋ จากแผ่นนี้ ปิดหน้าดูสถานะแล้วกลับมาที่เดิม
+function artIndex(){
+  const m = new Map();
+  for(const r of S.recs){
+    (r.artists || []).forEach((a, j) => {
+      let e = m.get(a); if(!e){ e = {name:a, own:[], feat:[]}; m.set(a, e); }
+      (j === 0 ? e.own : e.feat).push(r);
+    });
+  }
+  return [...m.values()].sort((a, b) => (b.own.length + b.feat.length) - (a.own.length + a.feat.length)
+                                        || a.name.localeCompare(b.name, 'th'));
+}
+const artKey = s => s.toLowerCase().replace(/[\s\p{P}\p{S}_]+/gu, '');   // \W ของ JS กินอักษรไทย
+function renderArtistBtn(){
+  const n = artIndex().length;
+  setCls($('#artistbtn'), 'hide', !n);
+  setText($('#artistsub'), `แยกเพลงตามคนร้อง · ${n} คน`);
+}
+function openArtists(){
+  if(S.sheet === 'artist'){ setSheet(null); return; }
+  ART.sel = null; $('#artq').value = '';
+  setSheet('artist'); renderArtists();
+  $('#sh-artist .sbody').scrollTop = 0;
+}
+function renderArtists(){
+  if(S.sheet !== 'artist') return;
+  const all = artIndex(), sel = ART.sel && all.find(a => a.name === ART.sel);
+  if(ART.sel && !sel) ART.sel = null;                     // คลังเปลี่ยนจนชื่อนี้หายไป -> กลับหน้ารวม
+  setCls($('#artback'), 'hide', !sel);
+  setCls($('#artq'), 'hide', !!sel);
+  setCls($('#arts'), 'hide', !!sel);
+  setCls($('#artsongs'), 'hide', !sel);
+  setCls($('#arthint'), 'hide', !sel);
+  if(sel){
+    const list = sel.own.concat(sel.feat);
+    setText($('#arthd'), '🎤 ' + sel.name);
+    setText($('#artn'), String(list.length));
+    setText($('#arthint'), sel.feat.length
+      ? `เพลงของ ${sel.name} ${sel.own.length} เพลง · ไปร่วมร้อง (ft.) ${sel.feat.length} เพลง`
+      : `${list.length} เพลง · กด ＋ เพื่อเพิ่มเข้าคิว`);
+    reconcile($('#artsongs'), list, i => 'a' + i.videoId, (n, i) => {
+      const others = (i.artists || []).filter(a => a !== sel.name);
+      patchCard(n, i, { title: i.title, add: true,
+        meta: `${others.length ? '🤝 ' + esc(others.join(', ')) : esc(i.channel || '')}${i.duration ? ' · ' + fmt(i.duration) : ''}`,
+        chips: ((i.artists || [])[0] !== sel.name ? chip('sg', '🤝 ร่วมร้อง') : '')
+             + (i.stems ? chip('ok', '🎤 ไกด์') : '')
+             + (i.lyrLines ? chip('ok', '📝 เนื้อ') : '')
+             + (i.plays ? chip('hot', `▶ ${i.plays} ครั้ง`) : '') });
+    });
+    return;
+  }
+  setText($('#arthd'), '🎤 ศิลปิน');
+  const q = artKey($('#artq').value.trim());
+  const list = q ? all.filter(a => artKey(a.name).includes(q)) : all;
+  setText($('#artn'), String(list.length));
+  if(!list.length){ emptyMsg($('#arts'), q ? 'ไม่เจอศิลปินชื่อนี้ในเครื่อง' : 'ยังไม่มีเพลงในเครื่อง'); return; }
+  setHTML($('#arts'), list.map(a => {
+    const n = a.own.length + a.feat.length, top = a.own[0] || a.feat[0];
+    return `<button class="arti" data-act="artopen" data-v="${esc(a.name)}">`
+      + (top && top.thumb ? `<img src="${esc(top.thumb)}" alt="" loading="lazy" onerror="this.outerHTML='<i class=ph>🎤</i>'">` : '<i class="ph">🎤</i>')
+      + `<span><b>${esc(a.name)}</b><small>${n} เพลง${a.feat.length ? ` · ร่วมร้อง ${a.feat.length}` : ''}</small></span></button>`;
+  }).join(''));
+}
+$('#artq').addEventListener('input', renderArtists);
+
 // ⏩ โผล่เฉพาะตอนเพลงที่เล่นอยู่ยังอยู่ในอินโทรยาว (เซิร์ฟเวอร์ส่ง introEnd มาเมื่อเข้าเงื่อนไข) พ้นแล้วหายเอง
 let skipDone = null;
 function renderSkip(){
@@ -1383,7 +1492,7 @@ const ACTIONS = {
   // ห้ามตั้ง b.disabled — setHTML(rb,...) รอบหน้าล้างทิ้งอยู่แล้ว ใช้ .pending แทน
   fix:     (k,_b,card) => { card && card.classList.add('pending');
                             send({action:'fix', id:k}); toast('🔧 สั่งซ่อมแล้ว'); },
-  add:     k => addByKey(k),
+  add:     k => { ART.reopen = S.sheet === 'artist'; addByKey(k); },
   pre:     (_k,b) => SL[b.dataset.k] && SL[b.dataset.k].set(+b.dataset.v),
   key:     (_k,b) => { const cur = (S.st && S.st.mix && S.st.mix.key) || 0, d = +b.dataset.v;
                        send({action:'mix', key: d === 0 ? 0 : Math.max(-6, Math.min(6, cur + d))}); },
@@ -1407,11 +1516,14 @@ const ACTIONS = {
                        toast(LS.btns === 'vol' ? '🔉 ปุ่มซ้าย/ขวา = ลด/เพิ่มเสียงทีวี' : '⏮ ปุ่มซ้าย/ขวา = เริ่มใหม่/ข้าม'); },
   sheet:   (_k,b) => setSheet(S.sheet===b.dataset.v ? null : b.dataset.v),
   shclose: () => setSheet(null),
-  ovclose: () => closeOv(),
+  ovclose: () => closeOv(),   // ปิดด้วยปุ่ม/พื้นหลัง/เพิ่มแล้ว = closeOv ทุกทาง
   ovadd:   () => { if(S.ov.mode === 'preview' && addItem(S.ov.req)){ swOnAdded(S.ov.req.videoId); closeOv(); } },
   ovplay:  k => { send({action:'playnow', id:k}); closeOv(); toast('▶ เล่นเพลงนี้เลย'); },
   ovremove:k => { send({action:'remove',  id:k}); closeOv(); toast('🗑 ลบออกจากคิวแล้ว'); },
   comboadd:k => addCombo(k),
+  artsheet:() => openArtists(),
+  artopen: (_k,b) => { ART.sel = b.dataset.v; renderArtists(); $('#sh-artist .sbody').scrollTop = 0; },
+  artback: () => { ART.sel = null; renderArtists(); },
   skipintro:() => { const c = S.st && S.st.current; if(!c) return;
                     send({action:'skipintro', id:c.id}); skipDone = c.id; renderSkip(); toast('⏩ ข้ามอินโทรแล้ว'); },
   swopen:  () => swOpen(),
@@ -1566,6 +1678,7 @@ async function loadRecs(){
     const r = await (await fetch('/api/archive')).json();
     S.recs = r.results||[];
     if(!$('#q').value.trim()) renderRecs();
+    renderArtistBtn(); renderArtists();
   }catch(e){}
 }
 // ช่องค้นหาเกาะอยู่บนจอ: พิมพ์/ค้นหาตอนเลื่อนลงไปลึก ๆ แล้วรายการสั้นลง หัวรายการจะไปซ่อนอยู่ใต้ช่องค้นหา
