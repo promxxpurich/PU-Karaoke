@@ -315,6 +315,9 @@
  .arti span{flex:1;min-width:0}
  .arti b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .arti small{display:block;font-size:11.5px;color:var(--dim)}
+ .arth{font-size:13px;font-weight:600;color:var(--dim);margin:16px 2px 8px}
+ .arth:first-child{margin-top:2px}
+ .artst{font-size:12.5px;color:var(--dim);text-align:center;padding:10px 4px 4px;line-height:1.6}
 
  /* ---------- 🃏 Purich Match: ปัดหาเพลง ---------- */
  #swipebtn{width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;text-align:left;
@@ -474,7 +477,11 @@
     <input id="artq" class="artq" type="text" placeholder="ค้นชื่อศิลปิน" autocomplete="off" enterkeyhint="search">
     <div class="hint hide" id="arthint" style="margin:0 0 10px"></div>
     <div class="artgrid" id="arts"></div>
-    <div id="artsongs"></div>
+    <div id="artsongs">
+      <h4 class="arth" id="arth-own"></h4><div id="art-own"></div>
+      <div class="artst hide" id="art-st"></div>
+      <h4 class="arth hide" id="arth-feat"></h4><div id="art-feat"></div>
+    </div>
   </div>
 </section>
 
@@ -1126,7 +1133,8 @@ function renderEntries(st){
 // แยกเพลงในเครื่องตามคนร้อง — เซิร์ฟเวอร์แยกชื่อจากชื่อคลิปให้แล้ว (S.recs[].artists, scripts/artists.py)
 // เพลงที่ ft. กันอยู่ในทุกคน: เพลงของตัวเอง (ชื่อแรก) ขึ้นก่อน แล้วตามด้วยเพลงที่ไปร่วมร้อง
 // เซิร์ฟเวอร์รุ่นเก่าไม่มี artists -> ปุ่มซ่อน
-const ART = {sel:null, reopen:false};   // reopen = ＋ จากแผ่นนี้ ปิดหน้าดูสถานะแล้วกลับมาที่เดิม
+// reopen = ＋ จากแผ่นนี้ ปิดหน้าดูสถานะแล้วกลับมาที่เดิม · on = เพลงบน YouTube ที่ยังไม่มีในเครื่อง รายศิลปิน
+const ART = {sel:null, reopen:false, on:{}};
 function artIndex(){
   const m = new Map();
   for(const r of S.recs){
@@ -1139,6 +1147,39 @@ function artIndex(){
                                         || a.name.localeCompare(b.name, 'th'));
 }
 const artKey = s => s.toLowerCase().replace(/[\s\p{P}\p{S}_]+/gu, '');   // \W ของ JS กินอักษรไทย
+// เพลงดังของศิลปินที่ยังไม่มีในเครื่อง — ค้นตอนกดเข้า (เซิร์ฟเวอร์จำผลไว้ 3 วัน) ครั้งแรกรอ 2–4 วิ
+// เซิร์ฟเวอร์รุ่นเก่า (404) = ไม่โชว์ส่วนนี้ · ค้นพลาด = ลองใหม่ได้เมื่อกดเข้ามาอีกหลัง 30 วิ
+function artOnline(name){
+  if(ART.on[name]) return ART.on[name];
+  const o = ART.on[name] = {st:'load', own:[], feat:[]};
+  fetch('/api/artist?name=' + encodeURIComponent(name), {cache:'no-store'})
+    .then(r => r.status === 404 ? {off:true} : r.json())
+    .then(j => {
+      if(j.off) o.st = 'off';
+      else if(j.error && !(j.own || []).length && !(j.feat || []).length) o.st = 'err';
+      else { o.st = 'ok'; o.own = j.own || []; o.feat = j.feat || []; }
+    })
+    .catch(() => { o.st = 'err'; })
+    .then(() => {
+      if(o.st === 'err') setTimeout(() => { if(ART.on[name] === o) delete ART.on[name]; }, 30000);
+      renderArtists();
+    });
+  return o;
+}
+const fmtViews = n => !n ? '' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M'
+                                : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n);
+function artCard(n, i, me){
+  const online = n.dataset.k[0] === 'o', ft = (i.artists || [])[0] !== me;
+  const others = (i.artists || []).filter(a => a !== me);
+  n.style.opacity = online && i.embeddable === false ? '.5' : '';
+  patchCard(n, i, { title: i.title, add: true,
+    meta: `${others.length ? '🤝 ' + esc(others.join(', ')) : esc(i.channel || '')}${i.duration ? ' · ' + fmt(i.duration) : ''}`,
+    chips: (online ? chip('wait', '☁️ ยังไม่มีในเครื่อง') + (i.views ? chip('hot', `👁 ${fmtViews(i.views)} วิว`) : '')
+                     + (i.embeddable === false ? chip('bad', '⚠️ ปิดการฝัง') : '')
+                   : chip('ok', '⚡ มีในเครื่อง') + (i.stems ? chip('ok', '🎤 ไกด์') : '')
+                     + (i.lyrLines ? chip('ok', '📝 เนื้อ') : '') + (i.plays ? chip('hot', `▶ ${i.plays} ครั้ง`) : ''))
+         + (ft ? chip('sg', '🤝 ร่วมร้อง') : '') });
+}
 function renderArtistBtn(){
   const n = artIndex().length;
   setCls($('#artistbtn'), 'hide', !n);
@@ -1160,21 +1201,25 @@ function renderArtists(){
   setCls($('#artsongs'), 'hide', !sel);
   setCls($('#arthint'), 'hide', !sel);
   if(sel){
-    const list = sel.own.concat(sel.feat);
+    // เพลงของเขาเองก่อน (มีในเครื่อง → ยังไม่มี เรียงยอดวิว) แล้วค่อยเพลงที่ไปร่วมร้อง (มีในเครื่อง → ยังไม่มี)
+    const on = artOnline(sel.name), have = new Set(S.recs.map(r => r.videoId));
+    const notHave = l => l.filter(v => !have.has(v.videoId));     // โหลดเสร็จแล้วย้ายไปอยู่กลุ่มมีในเครื่องเอง
+    const own = sel.own.map(i => ['a', i]).concat(notHave(on.own).map(i => ['o', i]));
+    const feat = sel.feat.map(i => ['a', i]).concat(notHave(on.feat).map(i => ['o', i]));
     setText($('#arthd'), '🎤 ' + sel.name);
-    setText($('#artn'), String(list.length));
-    setText($('#arthint'), sel.feat.length
-      ? `เพลงของ ${sel.name} ${sel.own.length} เพลง · ไปร่วมร้อง (ft.) ${sel.feat.length} เพลง`
-      : `${list.length} เพลง · กด ＋ เพื่อเพิ่มเข้าคิว`);
-    reconcile($('#artsongs'), list, i => 'a' + i.videoId, (n, i) => {
-      const others = (i.artists || []).filter(a => a !== sel.name);
-      patchCard(n, i, { title: i.title, add: true,
-        meta: `${others.length ? '🤝 ' + esc(others.join(', ')) : esc(i.channel || '')}${i.duration ? ' · ' + fmt(i.duration) : ''}`,
-        chips: ((i.artists || [])[0] !== sel.name ? chip('sg', '🤝 ร่วมร้อง') : '')
-             + (i.stems ? chip('ok', '🎤 ไกด์') : '')
-             + (i.lyrLines ? chip('ok', '📝 เนื้อ') : '')
-             + (i.plays ? chip('hot', `▶ ${i.plays} ครั้ง`) : '') });
-    });
+    setText($('#artn'), String(own.length + feat.length));
+    setText($('#arthint'), '⚡ มีในเครื่อง เล่นได้ทันที · ☁️ ยังไม่มี กด ＋ แล้วโหลดให้');
+    setText($('#arth-own'), `🎤 เพลงของ ${sel.name} · ${own.length}`);
+    setText($('#arth-feat'), `🤝 ไปร่วมร้องกับคนอื่น (ft.) · ${feat.length}`);
+    setCls($('#arth-feat'), 'hide', !feat.length);
+    const keyOf = ([p, i]) => p + i.videoId, patch = (n, [, i]) => artCard(n, i, sel.name);
+    reconcile($('#art-own'), own, keyOf, patch);
+    reconcile($('#art-feat'), feat, keyOf, patch);
+    const nOn = notHave(on.own).length + notHave(on.feat).length;
+    const st = on.st === 'load' ? `🔎 กำลังหาเพลงดังอื่น ๆ ของ ${sel.name} บน YouTube…`
+             : on.st === 'err' ? 'ค้นเพลงอื่นบน YouTube ไม่ได้ตอนนี้ — ลองใหม่ภายหลัง'
+             : on.st === 'ok' && !nOn ? 'ไม่เจอเพลงดังอื่นบน YouTube ที่ยังไม่มีในเครื่อง' : '';
+    setCls($('#art-st'), 'hide', !st); setText($('#art-st'), st);
     return;
   }
   setText($('#arthd'), '🎤 ศิลปิน');
@@ -1480,6 +1525,9 @@ function addByKey(k){
                                     v.embeddable===false ? EMBED_WARN : ''); return; }
   if(k[0]==='w'){ const v=SW.liked.find(x=>'w'+x.videoId===k);
                   if(v) openPreview({videoId:v.videoId, title:v.title, thumb:v.thumb}); return; }
+  if(k[0]==='o'){ const v=Object.values(ART.on).flatMap(o=>o.own.concat(o.feat)).find(x=>'o'+x.videoId===k);
+                  if(v) openPreview({videoId:v.videoId, title:v.title, thumb:v.thumb},
+                                    v.embeddable===false ? EMBED_WARN : ''); return; }
   if(k[0]==='h'){ const h=S.hist.find(x=>('h'+(x.videoId||x.path||'')+'@'+x.at)===k);
                   if(h) openPreview({source:h.source, videoId:h.videoId, path:h.path, title:h.title, thumb:h.thumb}); }
 }

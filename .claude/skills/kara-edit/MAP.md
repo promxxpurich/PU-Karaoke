@@ -108,9 +108,12 @@ anchor = ข้อความในบรรทัดเดียวของ�
 ! ปุ่ม ⏩ ไม่มีสวิตช์ในรีโมท — เปิด/ปิด + เกณฑ์อยู่ใน Studio 📺 (tv.skipBtn / skipMin) และเซิร์ฟเวอร์เป็นคนตัดสินว่าโผล่ (introEnd) · การ์ดคิวจากคอมโบมีชิป 🎬 ใน statusChips
 
 ### 🎤 ศิลปิน (ปุ่มใต้ Match/คอมโบ + แผ่นรายชื่อ → เพลงของแต่ละคน)
-คำค้น: ศิลปิน, นักร้อง, คนร้อง, เจ้าของเพลง, artist, singer, ft., feat, ฟีท, ร่วมร้อง, แยกตามศิลปิน
+คำค้น: ศิลปิน, นักร้อง, คนร้อง, เจ้าของเพลง, artist, singer, ft., feat, ฟีท, ร่วมร้อง, แยกตามศิลปิน, เพลงดัง, ยอดวิว, views, ยังไม่มีในเครื่อง
 - `static/remote.html` ` /* ---------- 🎤 ศิลปิน` ` #artistbtn{width:100%` `id="artistbtn"` `id="sh-artist"` — ปุ่มเต็มแถวใต้ #entries (ซ่อนถ้าเซิร์ฟเวอร์ไม่ส่ง artists) + แผ่น: ช่องค้นชื่อ #artq, กริดศิลปิน #arts, รายการเพลง #artsongs
 - `static/remote.html` `// ===== 7e. 🎤 ศิลปิน` `function artIndex(){` `function renderArtists(){` `function openArtists(){` `const artKey =` — จัดกลุ่มจาก S.recs[].artists (ชื่อแรก = เจ้าของเพลง ขึ้นก่อน, ที่เหลือ = ร่วมร้อง ชิป 🤝), เรียงตามจำนวนเพลง, การ์ดใช้ key a<vid> ให้ ＋ ผ่าน addByKey
+- `static/remote.html` `function artOnline(name){` `function artCard(n, i, me){` `id="art-own"` `id="art-feat"` `if(k[0]==='o')` — ☁️ เพลงดังที่ยังไม่มีในเครื่อง: ค้นตอนกดเข้าศิลปิน (GET /api/artist) แคชในหน้า ART.on, ลำดับ เพลงตัวเอง (มี → ยังไม่มี) แล้ว ร่วมร้อง (มี → ยังไม่มี), การ์ด key o<vid> ＋ เปิดพรีวิวแบบผลค้น (เตือนปิดฝัง), 404 = เซิร์ฟเวอร์เก่า ซ่อนส่วนนี้
+- `server.py` `@app.get("/api/artist")` `def _artist_yt_fetch(` `ARTIST_YT_TTL =` `def _artist_yt_file(` — ค้น "ชื่อ" + "feat ชื่อ" พร้อมกันด้วย _search (มี views) → artists.candidates → เช็คฝัง, จำผล 3 วันใน songs/.artists-yt.json, ตัดเพลงที่มีในเครื่อง (videoId เดียวกัน / song_key เดียวกัน) ตอนตอบทุกครั้ง
+- `scripts/artists.py` `def candidates(` `def song_key(` `_NOT_ORIG =` — เก็บเฉพาะคลิปที่แยกชื่อแล้วมีคนนี้ (ชื่อแรก = เพลงตัวเอง), ตัด cover/slowed/instrumental, เพลงเดียวกันหลายคลิปเหลือวิวสูงสุด
 - `static/remote.html` `if(ART.reopen)` — ＋ จากแผ่นศิลปิน: หน้าดูสถานะปิดแผ่นไปก่อน (openPreview) ปิดแล้วกลับมาที่ศิลปินคนเดิม
 - `server.py` `def _artist_map(` `_artist_cache:` — {videoId: [ศิลปิน]} ทั้งคลัง แคชตาม (ชื่อ, ช่อง, yt) ใส่เป็น artists ใน /api/archive · _song_meta เก็บ yt = artists ของ YouTube Music (เฉพาะ info.json ที่มี track)
 - `scripts/artists.py` `def parse(` `def group(` `def _raw(` `def key(` — แยกชื่อจากชื่อคลิป: ft./feat. (ในวงเล็บด้วย), x / , / & , เลือกฝั่ง "ศิลปิน - เพลง" vs "เพลง - ศิลปิน" (ช่อง > อักษรอังกฤษ > ไทยทั้งคู่ = ขวา), กลับฝั่งถ้าอีกฝั่งเป็นศิลปินที่เจอในเพลงอื่น, ชื่อคู่ "A & B" ที่เจอ ≥2 เพลงไม่แยก, ไม่มีตัวคั่น = ช่อง/ชื่อที่รู้จัก

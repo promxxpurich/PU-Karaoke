@@ -202,6 +202,44 @@ def group(songs: list[dict]) -> dict[str, list[str]]:
     return {vid: list(dict.fromkeys(disp(key(n)) for n in names)) for vid, (names, _a) in parsed.items()}
 
 
+def song_key(title: str, uploader: str = "") -> str:
+    """กุญแจชื่อเพลง (ตัดชื่อศิลปิน/ป้าย/วงเล็บ) ไว้จับว่าเป็นเพลงเดียวกันคนละคลิป (MV / lyric / audio)"""
+    main, alt, _f = _raw(title, uploader)
+    if alt:
+        return key(alt)
+    t = _BRK.sub(" ", _FEAT.split(re.sub(r"\s*\|.*$", "", title or ""))[0])
+    return key(_clean(t))
+
+
+# คลิปที่ไม่ใช่ตัวเพลงของศิลปินเอง (คนอื่นร้อง / เวอร์ชันดัดแปลง)
+_NOT_ORIG = re.compile(r"cover|instrumental|slowed|sped\s*up|reverb|nightcore|8d\b|bass\s*boost|1\s*hour|ชั่วโมง"
+                       r"|rehearsal|tutorial|reaction|ดนตรีล้วน", re.I)
+
+
+def candidates(name: str, results: list[dict]) -> tuple[list[dict], list[dict]]:
+    """ผลค้น YouTube ของศิลปิน -> (เพลงของเขาเอง, เพลงที่ไปร่วมร้อง) เรียงยอดวิวมากก่อน
+    เก็บเฉพาะคลิปที่แยกชื่อแล้วมีคนนี้จริง (ชื่อสั้นอย่าง PUN / BUS ไม่ดึงเพลงคนอื่นมาปน), เพลงเดียวกันหลายคลิปเหลืออันที่วิวสูงสุด
+    results = [{videoId, title, channel, views, ...}] — คืนรายการเดิมพร้อม artists, songKey"""
+    k = key(name)
+    best: dict[str, dict] = {}
+    for r in results:
+        t = r.get("title") or ""
+        if _NOT_ORIG.search(t):
+            continue
+        names, alt = parse(t, r.get("channel") or "")
+        if k not in [key(n) for n in names]:
+            if k not in [key(n) for n in alt]:
+                continue
+            names = alt                          # "Reborn - Atom ชนกันต์": ค้นหา Atom อยู่ = ฝั่งขวาคือศิลปิน
+        sk = song_key(t, r.get("channel") or "") or r["videoId"]
+        it = {**r, "artists": names, "songKey": sk, "own": key(names[0]) == k}
+        old = best.get(sk)
+        if not old or (it["own"], it.get("views") or 0) > (old["own"], old.get("views") or 0):
+            best[sk] = it
+    items = sorted(best.values(), key=lambda x: -(x.get("views") or 0))
+    return [x for x in items if x["own"]], [x for x in items if not x["own"]]
+
+
 if __name__ == "__main__":
     import json, sys, urllib.request
     url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080/api/archive"

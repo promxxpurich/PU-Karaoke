@@ -3412,6 +3412,7 @@ def _search(q: str, n: int = 12, stats: dict | None = None) -> list[dict[str, An
             "channel": e.get("uploader") or e.get("channel") or "",
             "duration": e.get("duration"),
             "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg",
+            "views": e.get("view_count"),          # 🎤 เมนูศิลปินเรียงเพลงดังจากตัวนี้
         })
     if stats is not None:
         stats["hidden"] = hidden
@@ -3822,6 +3823,92 @@ def _artist_map(vids: list[str]) -> dict[str, list[str]]:
             print(f"[artists] {e!r}", flush=True)
             _artist_cache = (sig, {})
     return _artist_cache[1]
+
+
+# ----- 🎤 เพลงของศิลปินที่ยังไม่มีในเครื่อง (ค้น YouTube ตอนกดเข้าศิลปิน แล้วจำไว้) -----
+ARTIST_YT_TTL = 3 * 86400.0         # ผลค้นใช้ซ้ำได้ 3 วัน (เก็บในไฟล์ด้วย รีสตาร์ทแล้วไม่ต้องค้นใหม่)
+ARTIST_YT_OWN, ARTIST_YT_FEAT = 15, 10
+_artist_yt: dict[str, dict] | None = None              # key ศิลปิน -> {at, own, feat}
+_artist_yt_busy: dict[str, asyncio.Task] = {}
+
+
+def _artist_yt_file() -> Path:
+    return SONGS / ".artists-yt.json"
+
+
+def _artist_yt_load() -> dict[str, dict]:
+    global _artist_yt
+    if _artist_yt is None:
+        try:
+            _artist_yt = json.loads(_artist_yt_file().read_text("utf-8"))
+        except Exception:
+            _artist_yt = {}
+    return _artist_yt
+
+
+def _artist_yt_fetch(name: str) -> dict:
+    """ค้น 2 คำพร้อมกัน ("ชื่อ" = เพลงของเขาเอง, "feat ชื่อ" = เพลงที่ไปร่วมร้อง) -> คัดด้วย artists.candidates
+    + เช็คว่าฝังได้ไหม (ปิดฝังไว้ท้าย) — ทำงานใน thread"""
+    import artists as AR
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        a, b = ex.submit(_search, name, 20), ex.submit(_search, f"feat {name}", 12)
+        res = a.result() + b.result()
+    seen, uniq = set(), []
+    for r in res:
+        if r["videoId"] not in seen:
+            seen.add(r["videoId"]); uniq.append(r)
+    own, feat = AR.candidates(name, uniq)
+    own, feat = own[:ARTIST_YT_OWN * 2], feat[:ARTIST_YT_FEAT * 2]     # เผื่อไว้ตัดเพลงที่มีในเครื่องแล้ว
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        flags = list(ex.map(lambda r: _embeddable(r["videoId"]), own + feat))
+    for r, ok in zip(own + feat, flags):
+        r["embeddable"] = ok
+    keyf = lambda r: not r["embeddable"]           # sorted คงลำดับยอดวิวในกลุ่มเดียวกัน
+    return {"at": time.time(), "own": sorted(own, key=keyf), "feat": sorted(feat, key=keyf)}
+
+
+@app.get("/api/artist")
+async def api_artist(name: str = Query(..., min_length=1, max_length=80)):
+    """เพลงดังของศิลปินบน YouTube ที่ยังไม่มีในเครื่อง — own = เพลงของเขาเอง, feat = ไปร่วมร้อง"""
+    import artists as AR
+    name = " ".join(name.split())
+    k = AR.key(name)
+    if not k:
+        return JSONResponse({"error": "ชื่อศิลปินว่าง", "own": [], "feat": []}, status_code=400)
+    if not _HAS_YTDLP:
+        return {"error": "yt-dlp not installed", "own": [], "feat": []}
+    cache = _artist_yt_load()
+    hit = cache.get(k)
+    if not hit or time.time() - hit.get("at", 0) > ARTIST_YT_TTL:
+        task = _artist_yt_busy.get(k)              # กดพร้อมกันหลายเครื่อง = ค้นครั้งเดียว
+        if not task:
+            task = asyncio.create_task(asyncio.to_thread(_artist_yt_fetch, name))
+            _artist_yt_busy[k] = task
+            task.add_done_callback(lambda _t: _artist_yt_busy.pop(k, None))
+        try:
+            hit = await asyncio.shield(task)
+        except Exception as exc:
+            print(f"[artist] '{name}' ค้นไม่ได้: {exc!r}", flush=True)
+            return {"error": "ค้น YouTube ไม่ได้ตอนนี้", "own": [], "feat": []}
+        cache[k] = hit
+        try:
+            _artist_yt_file().write_text(json.dumps(cache, ensure_ascii=False), "utf-8")
+        except OSError:
+            pass
+    # ตัดเพลงที่มีในเครื่องแล้ว — ทั้งคลิปเดียวกัน และเพลงเดียวกันคนละคลิป (มี MV แล้วไม่ต้องโชว์ lyric video)
+    vids = _archive_vids()
+    arts = _artist_map(vids)
+    have = set(vids)
+    have_songs = set()
+    for v in vids:
+        if any(AR.key(a) == k for a in arts.get(v, [])):
+            m = _song_meta(v)
+            have_songs.add(AR.song_key(m["title"], m["uploader"]))
+    keep = lambda r: r["videoId"] not in have and r.get("songKey") not in have_songs
+    return {"name": name, "at": hit["at"],
+            "own": [r for r in hit["own"] if keep(r)][:ARTIST_YT_OWN],
+            "feat": [r for r in hit["feat"] if keep(r)][:ARTIST_YT_FEAT]}
 
 
 @app.get("/api/archive")
