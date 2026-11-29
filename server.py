@@ -887,6 +887,18 @@ def _prio(vid: str | None, m: dict[str, int] | None = None) -> int:
     return (m if m is not None else _prio_map()).get(vid or "", _BACKLOG)
 
 
+# พักงานตอนว่างระหว่างร้อง: demucs/ถอดเสียง/ตรวจเนื้อของเพลงที่ไม่อยู่ในคิว (backlog), ตัวเติม H.264
+# และการเตรียมแหล่งเนื้อให้ Studio แย่ง GPU กับวิดีโอบนจอ = ภาพกระตุก · งานของเพลงในคิวไม่ถูกพัก (เร็วเท่าเดิม)
+# งานที่เริ่มไปแล้วไม่ถูกฆ่า แค่ไม่เริ่มงานใหม่ · KARA_IDLE_HOLD=off = แบบเดิม
+IDLE_HOLD = os.environ.get("KARA_IDLE_HOLD", "on").lower() != "off"
+
+
+def _singing() -> bool:
+    """มีห้องไหนกำลังเล่นเพลงอยู่ (หยุดชั่วคราว = ไม่นับ)"""
+    return IDLE_HOLD and any(rm.playing and rm.current for rm in _all_rooms())
+
+
+
 class _Pending:
     """งานที่รออยู่ — เก็บเป็น dict ไม่ใช่ asyncio.Queue เพราะลำดับจริงคือ
     "ลำดับคิวห้องตอนนี้" ซึ่งเรียงใหม่ได้ตลอดเวลา แต่ Queue จัดลำดับใหม่ไม่ได้
@@ -1433,8 +1445,8 @@ def _h264_order() -> list[str]:
 
 
 def _h264_busy() -> bool:
-    """มีเพลงใหม่รอโหลด — ให้เพลงที่แขกเพิ่งสั่งได้ YouTube ก่อน"""
-    return bool(len(_dl_pending)) or any(st.get("status") == "downloading" for st in _dl_state.values())
+    """มีเพลงใหม่รอโหลด — ให้เพลงที่แขกเพิ่งสั่งได้ YouTube ก่อน / กำลังร้องอยู่ (โหลด + ffmpeg ทำภาพกระตุก)"""
+    return _singing() or bool(len(_dl_pending)) or any(st.get("status") == "downloading" for st in _dl_state.values())
 
 
 async def _h264_worker() -> None:
@@ -1753,12 +1765,15 @@ class _HeavyGate:
         return min((f() for n, f in self._want.items() if n != name), default=_NEVER)
 
     @asynccontextmanager
-    async def slot(self, name: str, rank):
+    async def slot(self, name: str, rank, hold=None):
+        """hold() จริง = งานตอนว่าง ห้ามเริ่มระหว่างร้อง (ค่าเริ่มต้น: อันดับ backlog)"""
+        held = hold or (lambda: rank() >= _BACKLOG)
         async with self._cv:
             self._want[name] = rank
             try:
-                await self._cv.wait_for(
-                    lambda: not self._busy and rank() <= self._best_other(name))
+                await self._cv.wait_for(      # งาน backlog ไม่เริ่มระหว่างร้อง (ปลุกซ้ำทุก 10 วิจาก watchdog -> rethink)
+                    lambda: not self._busy and rank() <= self._best_other(name)
+                    and not (held() and _singing()))
             finally:
                 self._want.pop(name, None)
             self._busy = True
@@ -3168,7 +3183,8 @@ async def _verify_worker() -> None:
         _verify_state[vid] = {"status": "checking", "error": ""}
         await room.broadcast()
         try:
-            async with _heavy.slot("verify", lambda: _VERIFY_RANK):
+            async with _heavy.slot("verify", lambda: _VERIFY_RANK,   # เพลงในคิว (กดรายงาน) ไม่ถูกพัก
+                                   hold=lambda v=vid: _prio(v) >= _BACKLOG):
                 _heavy_job = ("verify", vid)
                 _preempt_kill.discard(vid)
                 try:
@@ -6152,6 +6168,8 @@ def _src_warm_tick() -> None:
     global _src_warm_task
     if _src_warm_task and not _src_warm_task.done():
         return
+    if _singing():                  # OCR + คะแนน FA ทำภาพกระตุก -> เตรียมตอนเว้นช่วงระหว่างเพลง (Studio ยังค้นเองได้)
+        return
     now = time.time()
     for it in [x for rm in _all_rooms() for x in [rm.current] + rm.queue[:SRC_WARM_AHEAD]]:
         vid = (it or {}).get("videoId")
@@ -6659,6 +6677,13 @@ async def _best_worker() -> None:
         if not hit:
             continue
         vid, rank = hit
+        if rank >= _BACKLOG and _singing():   # เพลงนอกคิว: ดึงแหล่ง + OCR ก่อนถึงคิว GPU ก็หนัก -> รอเพลงจบ
+            _best_pending.wake.clear()        # เพลงในคิวเข้ามา (push/bump ปลุก) -> หยิบใหม่ทันที ไม่ต้องรอ
+            try:
+                await asyncio.wait_for(_best_pending.wake.wait(), 5)
+            except asyncio.TimeoutError:
+                pass
+            continue
         _best_pending.discard(vid)
         await _run_best(vid)
         if vid in _lyr_bestfirst:

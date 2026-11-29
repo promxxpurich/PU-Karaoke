@@ -630,7 +630,9 @@ anchor = ข้อความในบรรทัดเดียวของ�
 คำค้น: กระตุก, stutter, jank, เบลอ, backdrop-filter, lite, ลดเอฟเฟกต์, flushState
 - `static/player.html` `function flushState(){` — ข้อความ ws ที่มาถี่รวมเป็นการวาดครั้งเดียว (หน่วง 40 ms)
 - `static/player.html` `body.lite #addcard{` `B.toggle('lite', tv.lite !== false);` — สวิตช์ tv.lite (เปิดเป็นค่าเริ่มต้น) เอาเบลอกระจกออกจากการ์ดที่ลอยบนวิดีโอ
+- `server.py` `def _singing()` `IDLE_HOLD = ` `async def slot(self, name: str, rank, hold=None):` — พักงานตอนว่างระหว่างร้อง: งาน GPU ของเพลงนอกคิว, ตัวเติม H.264 (_h264_busy), _src_warm_tick, _best_worker ไม่เริ่มงานใหม่ตอนมีห้องเล่นอยู่ (KARA_IDLE_HOLD=off = แบบเดิม)
 ! ตัวการหลักของการกระตุกน่าจะเป็นงานเบื้องหลังแย่ง GPU (ดู docs/KNOWN_ISSUES.md ข้อ 1) ไม่ใช่หน้าเว็บ
+! ห้ามพักงานของเพลงในคิว/เพลงที่เล่นอยู่ (rank < _BACKLOG) — เจ้าของกำหนดว่าความเร็วแยกเสียงและหาเนื้อต้องไม่ลดลง · ตรวจเนื้อที่กดรายงานเพลงในคิวส่ง hold= ให้ไม่ถูกพัก
 
 ### ✂️ จุดเริ่ม/จบรายเพลง (trim.json) + 🎬 คอมโบ (combos.json)
 คำค้น: trim, trim.json, จุดเริ่ม, จุดจบ, ตัดต่อ, คอมโบ, combo, combos.json, clip, queue clip
