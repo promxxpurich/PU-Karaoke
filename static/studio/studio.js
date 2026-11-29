@@ -484,7 +484,7 @@ function connect() {
 }
 
 // ธีมมาจากหน้าที่ฝังอยู่: ?theme= ตอนเปิด, postMessage ตอนผู้ใช้เปลี่ยนธีมในแอป
-const THEME_IDS = ['peach', 'mint', 'lavender', 'sweetnight', 'classic'];
+const THEME_IDS = ['peach', 'mint', 'lavender', 'sweetnight', 'classic', 'poster', 'posternight'];
 const setTheme = (id) => { if (THEME_IDS.includes(id)) document.documentElement.dataset.theme = id; };
 setTheme(params.get('theme') || 'classic');
 window.addEventListener('message', (e) => {

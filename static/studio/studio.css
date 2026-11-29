@@ -3,7 +3,7 @@
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.5;overflow:hidden;
   font-family:"Sukhumvit Set","Noto Sans Thai",-apple-system,system-ui,sans-serif}
-h1,h2,h3,.brand b,nav button,.btn{font-family:Mali,"Sukhumvit Set",-apple-system,sans-serif}
+h1,h2,h3,.brand b,nav button,.btn{font-family:var(--hfont)}
 h1,h2,h3,p{margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}

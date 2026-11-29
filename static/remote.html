@@ -8,8 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/tvset/themes.css">
 <style>
  :root{
+   color-scheme:normal;              /* themes.css ตั้ง light ไว้ที่ :root — ตอนไม่เลือกธีมต้องเป็นค่าเดิมของหน้านี้ */
    --bg:#06060b; --panel:#14141f; --panel2:#1b1b29; --fg:#f4f4f8; --dim:#8b8ba4;
    --accent:#ff4d8d; --accent2:#7c5cff; --line:rgba(255,255,255,.09);
    --ok:#38d39f; --wait:#ffb648; --bad:#ff6b8f; --off:#5d5d74; --info:#9c86ff;
@@ -277,7 +279,7 @@
    transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .25s}
  #skipintro.show{transform:translate(-50%,0);opacity:1;pointer-events:auto}
  #skipintro small{font-size:13px;font-weight:500;opacity:.85;font-variant-numeric:tabular-nums}
- #skipintro i{position:absolute;left:0;bottom:0;height:3px;width:var(--w,100%);background:rgba(255,255,255,.8);
+ #skipintro i{position:absolute;left:0;bottom:0;height:3px;width:var(--skw,100%);background:rgba(255,255,255,.8);
    transition:width .25s linear}
 
  /* ---------- 🎬 คอมโบ (การ์ดข้าง Purich Match + แผ่นรายการ) ---------- */
@@ -399,6 +401,61 @@
    background:rgba(22,22,36,.96);border:1px solid var(--line);color:var(--fg);
    box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}
  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+ /* ---------- 🎨 ธีมจากตั้งค่า (tv.theme) ----------
+    ไม่ตั้งธีม = <html> ไม่มี data-theme = กฎชุดนี้ไม่ทำงาน หน้าตาเดิมเป๊ะ
+    สีมาจาก /tvset/themes.css ชุดเดียวกับแอปและ Studio (--w = สีฐานของพื้นโปร่ง ธีมสว่างเป็นสีเข้ม) */
+ :root[data-theme] body:before{background:var(--glow)}
+ :root[data-theme] .search.stuck,:root[data-theme] header{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}
+ :root[data-theme] .logo .mk{background:var(--grad);box-shadow:none}
+ :root[data-theme] .logo b{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--fg)}
+ :root[data-theme] header .st,:root[data-theme] .ctrls button{background:rgba(var(--w),.05)}
+ :root[data-theme] header .rmchip{background:var(--accent-soft);color:var(--accent)}
+ :root[data-theme] .n{background:rgba(var(--w),.08)}
+ :root[data-theme] .primary,:root[data-theme] .add,:root[data-theme] .mini.fix,:root[data-theme] .ghost.fix,:root[data-theme] #toggle,:root[data-theme] .mixpre button.on,:root[data-theme] .reptags button.on,:root[data-theme] .ovbadge,:root[data-theme] #skipintro{
+   background:var(--grad);color:var(--on-accent);box-shadow:none}
+ :root[data-theme] .ovbadge.dim{background:var(--panel2);color:var(--fg)}
+ :root[data-theme] #toggle i{color:var(--on-accent)}
+ :root[data-theme] #skipintro i{background:var(--on-accent);opacity:.8}
+ :root[data-theme] .search.stuck #go{box-shadow:none}
+ :root[data-theme] input::placeholder{color:var(--dim)}
+ :root[data-theme] input:focus{box-shadow:0 0 0 3px var(--accent-soft)}
+ :root[data-theme] div.tip{background:rgba(var(--w),.04)}
+ :root[data-theme] .ph,:root[data-theme] .arti img,:root[data-theme] .arti .ph{background:var(--panel2)}
+ :root[data-theme] .chip{background:rgba(var(--w),.08);color:var(--dim)}
+ :root[data-theme] .ok.chip{color:var(--ok)}
+ :root[data-theme] .chip.wait,:root[data-theme] .chip.warn{color:var(--wait)}
+ :root[data-theme] .chip.bad,:root[data-theme] .err,:root[data-theme] .ovrow.bad .v{color:var(--bad)}
+ :root[data-theme] .chip.hot,:root[data-theme] .chip.sg{background:var(--accent-soft);color:var(--accent)}
+ :root[data-theme] #now{border-color:var(--accent);background:var(--now);box-shadow:none}
+ :root[data-theme] #now .m{color:var(--accent)}
+ :root[data-theme] .nowempty,:root[data-theme] .swempty{border-color:rgba(var(--w),.22)}
+ :root[data-theme] .dock{background:var(--footer);backdrop-filter:none;-webkit-backdrop-filter:none}
+ :root[data-theme] #setbtn.on,:root[data-theme] .ctrls button.on{color:var(--fg);background:var(--accent-soft);border-color:var(--accent)}
+ :root[data-theme] .ctrls button em{color:var(--on-accent);box-shadow:0 0 0 2px var(--footer)}
+ :root[data-theme] input[type=range]::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--accent) var(--p,100%),rgba(var(--w),.16) var(--p,100%))}
+ :root[data-theme] input[type=range]::-moz-range-track{background:linear-gradient(90deg,var(--accent) var(--p,100%),rgba(var(--w),.16) var(--p,100%))}
+ :root[data-theme] input[type=range]::-webkit-slider-thumb{background:var(--panel);box-shadow:0 0 0 1px rgba(var(--w),.3),0 2px 6px rgba(0,0,0,.25)}
+ :root[data-theme] input[type=range]::-moz-range-thumb{background:var(--panel);box-shadow:0 0 0 1px rgba(var(--w),.3)}
+ :root[data-theme] input[type=range]:disabled::-webkit-slider-thumb{background:var(--off)}
+ :root[data-theme] input[type=range]:disabled::-webkit-slider-runnable-track{background:rgba(var(--w),.1)}
+ :root[data-theme] .sheet{background:var(--bg);box-shadow:0 -8px 24px rgba(0,0,0,.18)}
+ :root[data-theme] .shd:before{background:rgba(var(--w),.2)}
+ :root[data-theme] .mixnote,:root[data-theme] .ovwarn{background:var(--warn-bg);color:var(--warn-fg)}
+ :root[data-theme] .ovcard,:root[data-theme] .swcard,:root[data-theme] .swb{border-color:var(--line)}
+ :root[data-theme] .ovrows{background:rgba(var(--w),.03)}
+ :root[data-theme] .ovrow.ok .v:after{box-shadow:none}
+ :root[data-theme] .entries.two .swlk{background:var(--panel)}
+ :root[data-theme] #combobtn,:root[data-theme] #artistbtn,:root[data-theme] #swipebtn{border-color:var(--line);background:var(--panel)}
+ :root[data-theme] #artistbtn.on{border-color:var(--accent)}
+ :root[data-theme] .swic,:root[data-theme] #combobtn .swic,:root[data-theme] #artistbtn .swic{background:var(--panel2);box-shadow:none}
+ :root[data-theme] .swlk{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+ :root[data-theme] #swipe{background:var(--bg)}
+ /* การ์ดปัดเพลงมีรูปปกเบลอมืดเป็นพื้น — ตัวหนังสือบนการ์ดต้องขาวทุกธีม */
+ :root[data-theme] .swcard{color:#f4f4f8}
+ :root[data-theme] .swinfo .chip{background:rgba(255,255,255,.16);color:#fff}
+ :root[data-theme] .stamp.queue,:root[data-theme] .swb.up{color:var(--info)}
+ :root[data-theme] #toast{background:var(--toast);color:var(--toast-fg);border-color:transparent}
 </style></head><body>
 
 <template id="tpl-card">
@@ -930,8 +987,20 @@ function renderHist(){
       meta: fmtAgo(h.at), chips: h.singer ? chip('sg','🎤 '+h.singer) : '' });
   });
 }
+// 🎨 ธีมจากตั้งค่า (tv.theme): '' = เอา data-theme ออก หน้าตาเดิม
+let themeNow = null;
+function applyTheme(st){
+  const th = st.tv && /^[a-z]+$/.test(st.tv.theme || '') ? st.tv.theme : '';
+  if(th === themeNow) return;
+  themeNow = th;
+  const R = document.documentElement;
+  if(th) R.setAttribute('data-theme', th); else R.removeAttribute('data-theme');
+  const m = document.querySelector('meta[name=theme-color]');
+  if(m) m.content = th ? getComputedStyle(R).getPropertyValue('--bg').trim() || '#06060b' : '#06060b';
+}
 function renderAll(st){
   if(!st) return;
+  applyTheme(st);
   setHTML($('#toggle'), st.playing ? '<i>⏸</i><span>หยุด</span>' : '<i>▶</i><span>เล่น</span>');
   renderNow(st); renderQueue(st); renderMix(st); renderHist(); renderOv();
   renderEntries(st); renderSkip();
@@ -1245,7 +1314,7 @@ function renderSkip(){
   setCls(b, 'show', show);
   if(show){
     setText($('#skipleft'), fmtPos(Math.ceil(left)));
-    b.style.setProperty('--w', Math.max(0, Math.min(100, left / ie * 100)).toFixed(1) + '%');
+    b.style.setProperty('--skw', Math.max(0, Math.min(100, left / ie * 100)).toFixed(1) + '%');
   }
 }
 setInterval(renderSkip, 250);

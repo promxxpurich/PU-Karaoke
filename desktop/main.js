@@ -577,6 +577,9 @@ const ACTIONS = {
   },
   'fa:get': async () => (await studioApi('/api/studio/settings')).fa,
   'fa:set': async (mode) => { await studioApi('/api/studio/settings', { faMode: mode }); },
+  // 🎨 ธีมของรีโมทและหน้ารอเพลงบนจอ (tv.theme): '' = หน้าตาเดิม
+  'theme:get': async () => (await studioApi('/api/studio/tv')).tv.theme ?? '',
+  'theme:set': async (id) => { await studioApi('/api/studio/tv', { theme: String(id) }); },
   'link:open': (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); },
 };
 ipcMain.handle('state:get', () => snapshot());

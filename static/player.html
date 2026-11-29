@@ -11,8 +11,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/tvset/themes.css">
 <style>
   :root{
+    color-scheme:normal;                         /* themes.css ตั้ง light ไว้ที่ :root — จอนี้ต้องเป็นค่าเดิม */
     --bg:#06060b; --fg:#f4f4f8; --dim:#8b8ba4;
     --accent:#ff4d8d; --accent2:#7c5cff;
     --kara:#ff6fa6;                              /* สีตัวอักษรที่ร้องไปแล้ว (โหมดคาราโอเกะ) */
@@ -87,6 +89,22 @@
   #idle .steps{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--dim);flex-wrap:wrap;justify-content:center}
   #idle .steps span{padding:8px 18px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
   #idle .steps span b{color:var(--accent);font-weight:600;margin-right:6px}
+  /* 🎨 ธีมหน้ารอเพลง (tv.theme): สีมาจาก /tvset/themes.css ผ่าน .themed[data-theme] บนกล่องนี้เท่านั้น สีไม่รั่วไปตอนเล่นเพลง
+     ไม่ตั้งธีม = ไม่มี .themed = กฎชุดนี้ไม่ทำงาน หน้าตาเดิมเป๊ะ · เรียบ: ไม่มีแสงฟุ้ง ไล่สี หรือการ์ดลอย */
+  #idle.themed{background:var(--bg);color:var(--fg)}
+  #idle.themed:before{display:none}
+  #idle.themed .brand{color:var(--dim);letter-spacing:.3em}
+  #idle.themed .brand b{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--accent)}
+  #idle.themed h1{font-size:64px;font-size:7.4vh;font-weight:700;letter-spacing:0;line-height:1.2}
+  #idle.themed h1 b{font-weight:700;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:var(--accent)}
+  #idle.themed .qcard{width:34vh;animation:none;border-radius:14px;border:1px solid var(--line);box-shadow:0 2px 0 rgba(0,0,0,.08)}
+  #idle.themed .qcard img{border-radius:4px}
+  #idle.themed #idleurl{font-size:20px;font-size:2.3vh;font-weight:600;color:var(--fg);background:var(--panel);border-color:var(--line);border-radius:10px}
+  #idle.themed .steps{font-size:18px;font-size:2.1vh;color:var(--fg)}
+  #idle.themed .steps span{padding:10px 20px 10px 12px;background:var(--panel);border-color:var(--line);border-radius:10px}
+  #idle.themed .steps span b{display:inline-block;width:1.7em;line-height:1.7em;border-radius:50%;text-align:center;
+    background:var(--accent);color:var(--on-accent);font-weight:700;margin-right:10px}
+  #idle.themed #idletext{font-size:2.6vh;color:var(--accent)}
 
   /* ---------- up next ---------- */
   #next{position:absolute;left:22px;bottom:22px;max-width:56%;z-index:5;
@@ -178,6 +196,9 @@
     box-shadow:0 14px 40px rgba(0,0,0,.5);pointer-events:none;
     opacity:0;transform:translateX(24px);transition:opacity .3s,transform .3s}
   #addcard.show{opacity:1;transform:none}
+  /* 🧊 tv.lite: การ์ดที่ทับวิดีโอไม่เบลอฉากหลัง (เบลอ = วาดใหม่ทุกเฟรมของวิดีโอ ภาพกระตุกตอนเพิ่มเพลงต่อกัน) — ปิด = กระจกเบลอแบบเดิม */
+  body.lite #addcard{background:rgba(12,12,22,.95);-webkit-backdrop-filter:none;backdrop-filter:none}
+  body.lite #next{background:rgba(10,10,18,.9);-webkit-backdrop-filter:none;backdrop-filter:none}
   #addcard .art{width:104px;aspect-ratio:16/9;flex:none;border-radius:10px;overflow:hidden;
     background:linear-gradient(135deg,rgba(124,92,255,.35),rgba(255,77,141,.3));
     display:grid;place-items:center;font-size:24px}
@@ -361,6 +382,19 @@ function connect(){
     if(st.type === 'added'){ showAdded(st.id); return; }
     if(st.type && st.type!=='state') return;
     if(evicted) return;                       // ถูกแทนที่แล้ว ไม่ต้องเล่นอะไรอีก
+    // ข้อความมารัว ๆ (เพิ่มเพลงต่อกัน / งานเบื้องหลังเปลี่ยนสถานะ) -> วาดครั้งเดียวด้วยสถานะล่าสุด
+    // ใช้ setTimeout ไม่ใช่ rAF: แท็บจอที่ถูกซ่อน rAF ไม่เดิน แต่เพลงต้องเดินต่อ
+    pendSt = st;
+    if(!pendT) pendT = setTimeout(flushState, 40);
+  };
+  ws.onclose = ()=>{ if(roomGone) return; $('#conn').classList.add('show'); setTimeout(connect,1500); };
+  ws.onerror = ()=>{ try{ ws.close(); }catch(e){} };
+}
+let pendSt = null, pendT = 0;
+function flushState(){
+    pendT = 0;
+    const st = pendSt; pendSt = null;
+    if(!st || evicted) return;
     window._state = st;
     // ห้องเพิ่มเติม: QR/ลิงก์ชี้รีโมทของห้องนี้ ผ่านลิงก์เดียวกับที่จอนี้เปิดเข้ามา (ในบ้าน หรือนอกบ้านที่บ้านเพื่อน)
     const rpath = st.remotePath || '/r';
@@ -374,9 +408,6 @@ function connect(){
     renderNext(st.queue);
     apply(st);
     renderAdded();
-  };
-  ws.onclose = ()=>{ if(roomGone) return; $('#conn').classList.add('show'); setTimeout(connect,1500); };
-  ws.onerror = ()=>{ try{ ws.close(); }catch(e){} };
 }
 
 // ===== เครื่องผสมเสียงสเต็ม (Web Audio) =============================
@@ -945,11 +976,13 @@ function apply(st){
     const chips = ((st.tv && st.tv.chips) || ['guide']).map(k => CH[k] ? CH[k]() : '').filter(Boolean);
     if(keyWarn) chips.unshift(keyWarn);
     if(warn) chips.unshift(warn);
-    $('#now').innerHTML =
+    // วาดใหม่เฉพาะตอนข้อความเปลี่ยน — เดิมสร้างใหม่ทุกข้อความ แท่ง ♪ สะดุดและจัดหน้าใหม่ทั้งแถบ
+    const nowEl = $('#now'), nowH =
       `<span class="eq"><i></i><i></i><i></i><i></i></span>`
       + `<span class="ti">${esc(c.title)}</span>`
       + (c.singer?`<span class="by">🎤 ${esc(c.singer)}</span>`:'')
       + chips.map(t => `<span class="gd">${esc(t)}</span>`).join('');
+    if(nowEl._h !== nowH){ nowEl._h = nowH; nowEl.innerHTML = nowH; }
     // แถบชื่อเพลงซ่อนเอง: เริ่มเพลง (หรือเปลี่ยนค่า) -> โชว์ N วิ แล้วจางหาย
     const hideS = (st.tv && st.tv.titleHide) || 0, fk = c.id + ':' + hideS;
     if(fk !== nowFadeKey){
@@ -1061,11 +1094,12 @@ function renderNext(q){
   const n = q[0];
   $('#next').classList.toggle('hide', !n);
   if(!n) return;
-  $('#next').innerHTML =
+  const el = $('#next'), h =
     `<span class="lb">ต่อไป</span>`
     + `<span class="tx">${esc(n.title)}</span>`
     + (n.singer?`<span class="sg">🎤 ${esc(n.singer)}</span>`:'')
     + (q.length>1?`<span class="qn">+${q.length-1} ในคิว</span>`:'');
+  if(el._h !== h){ el._h = h; el.innerHTML = h; }
 }
 
 // ===== การ์ด "เพิ่มเข้าคิว" ===========================================
@@ -1140,12 +1174,17 @@ function applyTv(tv){
   B.toggle('kara-smooth', karaSmooth);
   for(let i = 0; i < 4; i++) B.toggle('sh' + i, num('lyrShadow', 2) === i);
   const logoOn = !!(tv.logo && tv.logoUrl);
+  B.toggle('lite', tv.lite !== false);
   B.toggle('logo', logoOn);
   $('#logo').classList.toggle('hide', !logoOn);
   const img = $('#logo img');
   if(logoOn && img.getAttribute('src') !== tv.logoUrl) img.src = tv.logoUrl;
   $('#idletext').textContent = tv.idleText || '';
   $('#idletext').classList.toggle('hide', !tv.idleText);
+  // 🎨 ธีมหน้ารอเพลง: ใส่ที่กล่อง #idle อย่างเดียว ('' = เอาออก หน้าตาเดิม)
+  const idleEl = $('#idle'), th = /^[a-z]+$/.test(tv.theme || '') ? tv.theme : '';
+  idleEl.classList.toggle('themed', !!th);
+  if(th) idleEl.setAttribute('data-theme', th); else idleEl.removeAttribute('data-theme');
   // ขนาด/ขอบซับเปลี่ยน -> วัดใหม่ และวาดแถวใหม่รอบหน้า
   lyIdx = null;
   requestAnimationFrame(() => { lyFitDual(); lyIdx = null; });

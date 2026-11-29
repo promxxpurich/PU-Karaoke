@@ -1,7 +1,7 @@
 * {box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg)}
 body{padding:0 2px 12px;font-size:14px;line-height:1.5;font-family:"Sukhumvit Set","Noto Sans Thai",-apple-system,system-ui,sans-serif;user-select:none}
-h2,.btn,.scenes button{font-family:Mali,"Sukhumvit Set",-apple-system,sans-serif}
+h2,.btn,.scenes button{font-family:var(--hfont)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 h2,p{margin:0}

@@ -298,7 +298,10 @@ function themeHtml() {
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-theme-id="${t.id}" aria-pressed="${t.id === cur}">
       <div class="theme-mock" style="background:${t.c[0]}"><i style="background:${t.c[1]}"></i><u style="background:linear-gradient(135deg,${t.c[2]},${t.c[3]})"></u></div>
       ${t.id === cur ? '<em>✓ ใช้อยู่</em>' : ''}<b>${esc(t.name)}</b><span>${esc(t.desc)}</span></button>`).join('')}</div>
-    <p class="muted small" style="margin-top:12px">ธีมเปลี่ยนเฉพาะหน้าต่างแอป ไม่กระทบภาพบนจอทีวี แอปจะจำธีมที่เลือกไว้</p></section>`;
+    <div class="field" style="margin-top:14px"><div class="lbl"><label for="themeall">ใช้ธีมนี้กับรีโมทบนมือถือและหน้ารอเพลงบนจอด้วย</label>
+      <small>${S.ready ? 'ปิด = รีโมทและหน้ารอเพลงเป็นแบบเดิม ภาพตอนเล่นเพลงไม่เปลี่ยน' : 'ตั้งได้เมื่อระบบพร้อม'}</small></div>
+      <div class="ctl">${sw('themeall', 'ใช้ธีมกับรีโมทและหน้ารอเพลง', !!ui.tvTheme, !S.ready || ui.tvTheme == null)}</div></div>
+    <p class="muted small" style="margin-top:12px">แอปจะจำธีมที่เลือกไว้ ธีมโปสเตอร์เป็นแบบเรียบ สีพื้นล้วน อ่านง่าย</p></section>`;
 }
 function settingsBody() {
   if (ui.setSection === 'tv') return S.ready && !blocked() ? '' : waitingHtml('รอระบบพร้อม');
@@ -337,9 +340,22 @@ function bindSettings() {
   for (const b of $$('[data-theme-id]')) {
     b.onclick = () => {
       applyTheme(b.dataset.themeId);
+      if (ui.tvTheme) { ui.tvTheme = b.dataset.themeId; act('theme:set', ui.tvTheme).catch(() => toast('ส่งธีมไปรีโมทไม่สำเร็จ')); }
       for (const f of Object.values(ui.frames)) f.contentWindow.postMessage({ type: 'kara-theme', theme: b.dataset.themeId }, S.base);
       renderPage(true);
     };
+  }
+  const ta = $('#themeall');
+  if (ta) {
+    ta.onchange = () => {
+      ui.tvTheme = ta.checked ? document.documentElement.dataset.theme : '';
+      act('theme:set', ui.tvTheme).catch(() => toast('ส่งธีมไปรีโมทไม่สำเร็จ'));
+      renderPage(true);
+    };
+  }
+  if (ui.setSection === 'theme' && S.ready && ui.tvTheme == null && !ui.tvThemeAsk) {
+    ui.tvThemeAsk = true;
+    act('theme:get').then((id) => { ui.tvTheme = id || ''; renderPage(true); }).catch(() => {}).finally(() => { ui.tvThemeAsk = false; });
   }
   const t = $('#tunnel2');
   if (t) t.onchange = () => act('tunnel:set', t.checked);

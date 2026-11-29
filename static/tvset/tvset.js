@@ -32,9 +32,12 @@ const TV_GROUPS = [
     { key: 'time', type: 'bool', def: true, label: 'เวลาเพลงมุมซ้ายล่าง' },
     { key: 'next', type: 'bool', def: true, label: 'การ์ดเพลงถัดไป (ตอนไม่มีเนื้อ)' },
     { key: 'addCard', type: 'bool', def: true, label: 'การ์ด "เพิ่มเข้าคิว" ตอนมีคนสั่งเพลง' },
+    { key: 'lite', type: 'bool', def: true, label: 'ลดเอฟเฟกต์เบลอของการ์ดบนวิดีโอ', hint: 'ภาพลื่นขึ้นตอนมีคนเพิ่มเพลง ปิด = กระจกเบลอแบบเดิม' },
     { key: 'logo', type: 'bool', def: false, label: 'รูปมุมขวาบน', upload: true },
     { key: 'logoSize', type: 'int', def: 100, min: 60, max: 200, unit: '%', label: 'ขนาดรูปมุมขวาบน' },
     { key: 'idleText', type: 'text', def: '', label: 'ข้อความหน้าจอว่าง', hint: 'แสดงใต้หัวข้อตอนยังไม่มีเพลง', maxlength: 80 },
+    { key: 'theme', type: 'pick', def: '', label: 'ธีมของรีโมทและหน้ารอเพลง', hint: 'เปลี่ยนสีรีโมทบนมือถือและหน้าจอตอนยังไม่มีเพลง',
+      options: [['', 'แบบเดิม'], ['poster', 'โปสเตอร์'], ['posternight', 'โปสเตอร์กลางคืน'], ['peach', 'พีชละมุน'], ['mint', 'มินต์สดใส'], ['lavender', 'ลาเวนเดอร์'], ['sweetnight', 'ราตรีหวาน'], ['classic', 'คลาสสิก']] },
     { key: 'mv', type: 'bool', def: false, label: 'MV จากเนื้อเพลงแทนวิดีโอ', hint: 'เฉพาะเพลงที่มีบท mv.json' },
   ] },
   { title: 'การเปลี่ยนเพลง', fields: [
@@ -89,9 +92,11 @@ const FIELD_VIEW = {
   time: { scene: 'sing', part: 'time' },
   next: { scene: 'nolyrics', part: 'next' },
   addCard: { scene: 'sing', part: 'add', add: true },
+  lite: { scene: 'sing', part: 'add', add: true },
   logo: { scene: null, part: 'logo' },
   logoSize: { scene: null, part: 'logo', dep: 'logo' },
   idleText: { scene: 'idle', part: 'idle-title' },
+  theme: { scene: 'idle', part: 'idle-title' },
   mv: { scene: 'sing', part: 'sky' },
   fadeIn: { scene: 'sing', panel: 'fade' },
   fadeOut: { scene: 'sing', panel: 'fade' },
@@ -177,7 +182,7 @@ function fmtValue(f, v) {
   if (f.type === 'bool') return v ? 'เปิด' : 'ปิด';
   if (f.type === 'int' && f.unit === 'dB') return v === 0 ? '0 dB' : `${v > 0 ? '+' : ''}${v} dB`;
   if (f.type === 'int') return f.key === 'titleHide' && v === 0 ? 'แสดงตลอด' : (v === 0 && f.hint ? f.hint.split('= ')[1] : `${v} ${f.unit}`);
-  if (f.type === 'select') return f.options.find(([o]) => o === v)[1];
+  if (f.type === 'select' || f.type === 'pick') return (f.options.find(([o]) => o === v) || f.options[0])[1];
   if (f.type === 'chips') return v.length ? v.map((k) => f.options.find(([o]) => o === k)[1]).join(', ') : 'ไม่แสดง';
   if (f.type === 'text') return v || 'ข้อความเริ่มต้น';
   return v;
@@ -192,7 +197,7 @@ function fieldHtml(f, c) {
   else if (f.type === 'int') ctl = `<input id="f-${f.key}" data-k="${f.key}" type="range" min="${f.min}" max="${f.max}" value="${v}"><output>${esc(fmtValue(f, v))}</output>`;
   else if (f.type === 'color') ctl = `<input id="f-${f.key}" data-k="${f.key}" type="color" value="${esc(v)}">`;
   else if (f.type === 'text') ctl = `<input id="f-${f.key}" data-k="${f.key}" type="text" value="${esc(v)}" maxlength="${f.maxlength || 80}" placeholder="เช่น ยินดีต้อนรับสู่ห้อง 5">`;
-  else if (f.type === 'select') ctl = `<select id="f-${f.key}" data-k="${f.key}">${f.options.map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  else if (f.type === 'select' || f.type === 'pick') ctl = `<select id="f-${f.key}" data-k="${f.key}">${f.options.map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   else return `<div class="field wide" data-row="${f.key}"><div class="lbl">${esc(f.label)}</div><div class="ctl chips" role="group" aria-label="${esc(f.label)}">${f.options.map(([o, t]) => `<label><input type="checkbox" data-chip="${o}" ${v.includes(o) ? 'checked' : ''}>${esc(t)}</label>`).join('')}</div>${reset}</div>`;
   const upload = f.upload ? `<div class="logoctl"><div class="logosq">${S.logoUrl ? `<img src="${esc(S.logoUrl)}" alt="">` : 'ยังไม่มีรูป'}</div><button class="btn" id="logopick">เลือกรูป</button><button class="btn" id="logodel" ${S.logoUrl ? '' : 'disabled'}>ลบรูป</button><input type="file" id="logofile" accept="image/*" hidden><small class="muted">ครอปเป็น 1:1 อัตโนมัติ สูงสุด 10 MB</small></div>` : '';
   return `<div class="field${f.upload ? ' wide' : ''}" data-row="${f.key}">${lbl}<div class="ctl">${ctl}</div>${reset}${upload}</div>`;
@@ -617,7 +622,7 @@ function connectWs() {
 }
 
 // ธีมมาจากหน้าที่ฝังอยู่: ?theme= ตอนเปิด, postMessage ตอนผู้ใช้เปลี่ยนธีมในแอป
-const THEME_IDS = ['peach', 'mint', 'lavender', 'sweetnight', 'classic'];
+const THEME_IDS = ['peach', 'mint', 'lavender', 'sweetnight', 'classic', 'poster', 'posternight'];
 function setTheme(id) { if (THEME_IDS.includes(id)) document.documentElement.dataset.theme = id; }
 setTheme(new URLSearchParams(location.search).get('theme') || 'classic');
 window.addEventListener('message', (e) => { if (e.source === window.parent && e.data?.type === 'kara-theme') setTheme(e.data.theme); });

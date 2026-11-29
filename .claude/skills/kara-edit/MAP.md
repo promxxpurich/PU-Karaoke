@@ -616,6 +616,22 @@ anchor = ข้อความในบรรทัดเดียวของ�
 - `server.py` `@app.put("/api/studio/tv/logo")` `@app.delete("/api/studio/tv/logo")` `def _save_logo(` `@app.get("/tv/logo.png")` — อัป/ลบรูปมุมขวาบน (ครอปเป็นจัตุรัส PNG 512px เก็บที่ .tv/logo.png, ไม่เกิน 10MB)
 ! จะเพิ่มค่าตั้งใหม่ของจอ ต้องเพิ่มใน TV_SCHEMA ก่อน (คีย์ที่ไม่อยู่ใน schema ถูกทิ้งเงียบ ๆ) แล้วไปอ่านค่าใน static/player.html และ studio.html
 
+### ธีมของรีโมทและหน้ารอเพลง (tv.theme) + ธีมโปสเตอร์
+คำค้น: ธีม, theme, ธีมรีโมท, ธีมมือถือ, หน้ารอเพลง, หน้าแรกจอ, โปสเตอร์, poster, posternight, data-theme
+- `server.py` `TV_THEMES = (` — รายชื่อธีมที่รับได้ ค่าอื่นกลายเป็น "" (= แบบเดิม)
+- `static/tvset/themes.css` `:root[data-theme=poster]` `:root[data-theme=posternight]` — สีของธีมโปสเตอร์ (ทุกธีมจับ .themed[data-theme=…] ด้วย) + --hfont ฟอนต์หัวข้อ
+- `static/remote.html` `function applyTheme(st){` — ใส่ data-theme บน html ของรีโมทตาม st.tv.theme + สี meta theme-color
+- `static/player.html` `#idle.themed{background:var(--bg);color:var(--fg)}` — จอทีวีใช้ธีมเฉพาะกล่องหน้ารอเพลง #idle (หัวข้อใหญ่ + QR + 3 ขั้น ไม่มีการ์ดลอย)
+- `desktop/main.js` `'theme:get':` — แอป Mac: สวิตช์ "ใช้ธีมนี้กับรีโมทบนมือถือและหน้ารอเพลง" (#themeall ใน desktop/ui/app.js) เขียน tv.theme
+! ห้ามใส่ data-theme บน html ของ player (ภาพตอนร้องต้องเหมือนเดิม) · themes.css ประกาศ --w และ color-scheme:light บน :root หน้าที่โหลดต้องไม่ใช้ --w และตั้ง color-scheme:normal เอง
+! เพิ่มธีมใหม่ต้องแก้ 4 ที่: themes.css, TV_THEMES, THEME_IDS (tvset.js + studio.js) + ตัวเลือก theme ใน TV_FIELDS, THEMES ใน desktop/ui/theme.js
+
+### ลดกระตุกบนจอทีวี (tv.lite + รวมข้อความ ws)
+คำค้น: กระตุก, stutter, jank, เบลอ, backdrop-filter, lite, ลดเอฟเฟกต์, flushState
+- `static/player.html` `function flushState(){` — ข้อความ ws ที่มาถี่รวมเป็นการวาดครั้งเดียว (หน่วง 40 ms)
+- `static/player.html` `body.lite #addcard{` `B.toggle('lite', tv.lite !== false);` — สวิตช์ tv.lite (เปิดเป็นค่าเริ่มต้น) เอาเบลอกระจกออกจากการ์ดที่ลอยบนวิดีโอ
+! ตัวการหลักของการกระตุกน่าจะเป็นงานเบื้องหลังแย่ง GPU (ดู docs/KNOWN_ISSUES.md ข้อ 1) ไม่ใช่หน้าเว็บ
+
 ### ✂️ จุดเริ่ม/จบรายเพลง (trim.json) + 🎬 คอมโบ (combos.json)
 คำค้น: trim, trim.json, จุดเริ่ม, จุดจบ, ตัดต่อ, คอมโบ, combo, combos.json, clip, queue clip
 - `server.py` `CLIP_KEYS = ` `def _clean_clip(` `def _trim(` `def _set_trim(` — {start, end, fadeIn, fadeOut} เป็นเวลาในเสียง ตรวจด้วย _finite (เฟด ≤ 10 วิ), ว่าง = ลบไฟล์

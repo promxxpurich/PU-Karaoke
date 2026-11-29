@@ -250,7 +250,12 @@ TV_SCHEMA: dict[str, tuple] = {
     "eqMid": (int, 0, -12, 12),      # dB (peaking 1kHz)
     "eqTreble": (int, 0, -12, 12),   # dB (highshelf 8kHz)
     "limit": (bool, False),          # 🛡️ กันเสียงแตก (limiter ที่ −2 dBFS)
+    # 🎨 ธีมของรีโมทและหน้ารอเพลงบนจอ (สีชุดเดียวกับแอป static/tvset/themes.css) — "" = หน้าตาเดิมเป๊ะ
+    "theme": (str, ""),
+    # 🧊 ลดเอฟเฟกต์เบลอของการ์ดที่ทับวิดีโอ (การ์ด "เพิ่มเข้าคิว" / "ต่อไป") ให้ภาพไม่กระตุกตอนมีคนเพิ่มเพลงรัว ๆ — ปิด = กระจกเบลอแบบเดิม
+    "lite": (bool, True),
 }
+TV_THEMES = ("peach", "mint", "lavender", "sweetnight", "classic", "poster", "posternight")
 TV_EQ_KEYS = ("eq", "eqBass", "eqMid", "eqTreble", "limit")   # ค่าที่รีโมทตั้งได้ (act "eq")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -274,6 +279,8 @@ def _clean_tv(raw: Any, base: dict | None = None) -> dict:
             if k.endswith("Color"):
                 if _HEX_RE.match(v):
                     out[k] = v.lower()
+            elif k == "theme":
+                out[k] = v if v in TV_THEMES else ""
             else:
                 out[k] = " ".join(v.split())[:80]
     return out
@@ -2815,6 +2822,10 @@ async def _enqueue_lyr(vid: str | None) -> None:
     if not vid or _lyr_meta(vid)[1] > 0:
         return   # "มีไฟล์" ไม่พอ — ไฟล์ที่เขียนค้างครึ่งเดียวต้องถือว่ายังไม่มี ไม่งั้นค้างถาวร
     if vid not in _lyr_nosrc:
+        if not (_song_dir(vid) / "info.json").is_file():
+            # ยังโหลดไม่ถึง (ไม่มี metadata): ตัวค้นจะทิ้งงานนี้แล้ว broadcast ทุกครั้งที่คิวขยับและทุก 10 วิ
+            # = เพิ่มเพลงใหม่ต่อกันหลายเพลงแล้วจอได้ข้อความรัว ๆ — _download_worker สั่งหาเนื้อเองตอนเสียงมาถึง
+            return
         # ยังไม่ได้ลองแหล่งที่ไม่ใช้ GPU — ไม่ต้องรอ demucs และไม่ต้องจองคิวงานหนัก
         await _ensure_lyricfinder()
         if not _lyrfind_pending.has(vid) and vid != _lyrfind_now:   # กำลังค้นอยู่ = ไม่ดันซ้ำ (เดิมค้นซ้อน 2 รอบ)
