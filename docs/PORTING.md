@@ -199,6 +199,8 @@ KARA_YT_COOKIES=none .venv/bin/python -u server.py
 
 ### ทางเลือก: Windows native (ไม่ผ่าน WSL)
 
+> 👉 คู่มือทีละขั้นสำหรับคนทั่วไปอยู่ที่ **[WINDOWS.md](WINDOWS.md)** (รวมจุดที่ต้องแก้เพิ่มบน Windows native: `nice` ใน `_separate_one` และ `fcntl` ใน `_h264_lock`, และต้องตั้ง `PYTHONUTF8=1`)
+
 ทำได้ แต่ต้องทำเพิ่มจาก Linux:
 - ติดตั้ง Python 3.12 จาก python.org, `winget install Gyan.FFmpeg`, `winget install OpenJS.NodeJS`
 - สร้าง `run.ps1`:

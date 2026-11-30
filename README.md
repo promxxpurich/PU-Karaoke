@@ -11,7 +11,8 @@
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-WebSocket-009688?logo=fastapi&logoColor=white">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?logo=apple&logoColor=white">
-  <img alt="Linux / Windows" src="https://img.shields.io/badge/Linux%20%2F%20Windows-ดูคู่มือ%20PORTING-555">
+  <a href="docs/WINDOWS.md"><img alt="Windows" src="https://img.shields.io/badge/Windows-ดูคู่มือ%20WINDOWS-0078D4?logo=windows&logoColor=white"></a>
+  <a href="docs/PORTING.md"><img alt="Linux" src="https://img.shields.io/badge/Linux-ดูคู่มือ%20PORTING-555?logo=linux&logoColor=white"></a>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-ff4d8d">
   <img alt="ภาษาไทย" src="https://img.shields.io/badge/UI-ภาษาไทย-7c5cff">
 </p>
@@ -107,7 +108,7 @@ flowchart LR
 
 ## 🚀 เริ่มใช้งาน (macOS)
 
-> ตัวหลักพัฒนาและใช้งานจริงบน **MacBook Apple Silicon (M-series) RAM 16 GB** ถ้าใช้ Windows หรือ Linux ให้อ่าน [docs/PORTING.md](docs/PORTING.md)
+> ตัวหลักพัฒนาและใช้งานจริงบน **MacBook Apple Silicon (M-series) RAM 16 GB** ถ้าใช้ Windows ให้อ่าน [docs/WINDOWS.md](docs/WINDOWS.md) ส่วน Linux อ่าน [docs/PORTING.md](docs/PORTING.md)
 
 **สรุปสั้น ๆ (คัดลอกทีละบรรทัด):**
 
@@ -248,10 +249,10 @@ git pull
 
 ใช้ได้ แต่ต้องแก้โค้ดบางจุด เพราะตัวถอดเสียง (`mlx-whisper`) และ OCR ใช้ได้แค่บน Mac และสคริปต์ `.command` เขียนสำหรับ macOS
 
-👉 **[docs/PORTING.md](docs/PORTING.md)** อธิบายทีละขั้น:
-- **Linux + การ์ดจอ NVIDIA** เร็วพอ ๆ กับ Mac หลังแก้ 3 จุด
-- **Windows** แนะนำให้ใช้ผ่าน WSL2 (Ubuntu) แทน native
-- **เครื่องไม่มี GPU** ใช้ได้แต่ช้ากว่า
+- 🪟 **Windows:** **[docs/WINDOWS.md](docs/WINDOWS.md)** วิธีลงตรงบน Windows ทีละขั้น (ติดตั้งโปรแกรม, แก้โค้ด 5 จุด, ไฟล์ `run.bat` ดับเบิลคลิกเปิด)
+- 🐧 **Linux / WSL2 / รายละเอียดเชิงเทคนิค:** **[docs/PORTING.md](docs/PORTING.md)**
+  - **Linux + การ์ดจอ NVIDIA** เร็วพอ ๆ กับ Mac หลังแก้ 3 จุด
+  - **เครื่องไม่มี GPU** ใช้ได้แต่ช้ากว่า
 
 ---
 

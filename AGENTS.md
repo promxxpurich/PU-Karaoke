@@ -84,4 +84,4 @@ python3 .claude/skills/kara-edit/kmap.py check               # หลังแ�
 
 ## แพลตฟอร์ม
 
-พัฒนาบน macOS Apple Silicon ใช้ `mlx-whisper` และ GPU ผ่าน `mps` ถ้าต้องทำให้รันบน Linux/Windows ดู [docs/PORTING.md](docs/PORTING.md) ห้ามทำให้ทางของ Mac ช้าลงหรือพัง (เลือกตามระบบด้วย `sys.platform` / `torch.cuda.is_available()`)
+พัฒนาบน macOS Apple Silicon ใช้ `mlx-whisper` และ GPU ผ่าน `mps` ถ้าต้องทำให้รันบน Linux/Windows ดู [docs/PORTING.md](docs/PORTING.md) (คู่มือผู้ใช้ Windows: [docs/WINDOWS.md](docs/WINDOWS.md) ถ้าแก้โค้ดให้รันบน Windows ได้เองแล้ว ให้ตัดขั้นแก้โค้ดในไฟล์นั้นออก) ห้ามทำให้ทางของ Mac ช้าลงหรือพัง (เลือกตามระบบด้วย `sys.platform` / `torch.cuda.is_available()`)
